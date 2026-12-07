@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { parseThemeDocument, resolveThemeDocument } from "@opencode/theme/tui"
 import theme from "../themes/claude-code.json"
-import { activate, installTheme, THEME } from "../src/theme"
+import { activate, installTheme, SESSION_THEME, THEME } from "../src/theme"
 
 const hex = (color: { toInts(): number[] }) => {
   const [r, g, b, a] = color.toInts()
@@ -51,6 +51,35 @@ describe("claude-code theme", () => {
 describe("installTheme", () => {
   const fresh = () => mkdtempSync(path.join(os.tmpdir(), "oc-claude-theme-"))
   const target = (dir: string) => path.join(dir, "themes", `${THEME}.json`)
+
+  test("session theme gives modal overlays an opaque canvas without filling the prompt", () => {
+    const dir = fresh()
+    expect(installTheme({ activate: false, opaque: true }, dir)).toBe(true)
+    const document = parseThemeDocument(JSON.parse(readFileSync(path.join(dir, "themes", `${SESSION_THEME}.json`), "utf8")), SESSION_THEME)
+    expect(hex(resolveThemeDocument(document, "light").background.base)).toBe("#F9F8F5")
+    expect(hex(resolveThemeDocument(document, "dark").background.base)).toBe("#1E1E1E")
+    for (const mode of ["dark", "light"] as const) {
+      const resolved = resolveThemeDocument(document, mode)
+      expect(resolved.background.base.a).toBe(1)
+      expect(resolved.decrease(resolved.background.raised.base).a).toBe(0)
+    }
+    expect(existsSync(target(dir))).toBe(false)
+  })
+
+  test("updates the previous bundled session canvas without replacing a customised theme", () => {
+    const dir = fresh()
+    const sessionTarget = path.join(dir, "themes", `${SESSION_THEME}.json`)
+    const options = { activate: false, opaque: true }
+    installTheme(options, dir)
+    const oldCopy = readFileSync(sessionTarget, "utf8").replace("#F9F8F5", "#F7F7F2")
+    writeFileSync(sessionTarget, oldCopy)
+    expect(installTheme(options, dir)).toBe(true)
+    expect(JSON.parse(readFileSync(sessionTarget, "utf8")).light.background.base).toBe("#F9F8F5")
+    const edited = oldCopy.replace("#1E1E1E", "#202020")
+    writeFileSync(sessionTarget, edited)
+    expect(installTheme(options, dir)).toBe(false)
+    expect(readFileSync(sessionTarget, "utf8")).toBe(edited)
+  })
 
   test("installs the theme and picks it when cli.json has none", () => {
     const dir = fresh()

@@ -55,7 +55,7 @@ function requestLimits(context: Context, providerID: string, maxAge: number) {
 }
 
 /** A session's usage: its tokens, how full the context is (of how big a window), and the provider. */
-function sessionUsage(context: Context, sessionID: string | undefined) {
+export function sessionUsage(context: Context, sessionID: string | undefined) {
   const session = sessionID ? context.data.session.get(sessionID) : undefined
   if (!sessionID || !session) return
   const models = (context.data.location.model.list(session.location) ?? []) as ReadonlyArray<ModelInfo>
@@ -72,7 +72,7 @@ function sessionUsage(context: Context, sessionID: string | undefined) {
  * when the session is opened, 30 seconds or more after each turn, and every 5
  * minutes.
  */
-export function UsageFooter(props: { context: Context; input: SlotMap["prompt.footer"] }) {
+export function UsageFooter(props: { context: Context; input: SlotMap["prompt.footer"]; compact?: boolean }) {
   const context = props.context
   const theme = () => context.theme
   const dims = useTerminalDimensions()
@@ -93,7 +93,7 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
     [
       { key: key("agent.cycle"), label: "agents" },
       { key: key("command.palette.show"), label: "commands" },
-    ].filter((hint): hint is { key: string; label: string } => !!hint.key),
+    ].filter((hint): hint is { key: string; label: string } => !!hint.key && !(props.compact && hint.label === "agents")),
   )
 
   /**
@@ -105,7 +105,7 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
   const layout = createMemo(() => {
     version()
     const width = Math.max(0, dims().width - 8)
-    const warning = contextWarning(usage()?.percent)
+    const warning = props.compact ? undefined : contextWarning(usage()?.percent)
     const extra = (counts() ? counts().length + 3 : 0) + (warning ? warning.length + 2 : 0)
     const room = width - Math.min(28, Math.floor(width / 2)) - extra
     const hintText = hints()
@@ -113,7 +113,7 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
       .join("  ")
     const u = usage()
     const id = props.input.sessionID
-    if (!u || !id) return { usage: "", hints: dims().width >= 44 && hintText.length <= room, warning }
+    if (props.compact || !u || !id) return { usage: "", hints: dims().width >= 44 && hintText.length <= room, warning }
     const cost = context.data.session.cost(id)
     const input = {
       tokens: u.tokens,

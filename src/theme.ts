@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { isDeepStrictEqual } from "node:util"
 
 export const THEME = "claude-code"
+export const SESSION_THEME = "claude-code-session"
 
 const bundled = path.join(import.meta.dirname, "..", "themes", `${THEME}.json`)
 
@@ -28,20 +30,29 @@ function writeAtomic(file: string, text: string) {
 
 /**
  * Copy the bundled theme into OpenCode's themes folder, where OpenCode looks for
- * custom themes (plugins can't register them directly). It's written when missing,
- * or when the copy there is the old-format one earlier versions of this plugin
- * installed; a theme you've edited in the new format is left alone. Returns whether
- * the theme was newly installed.
+ * custom themes (plugins can't register them directly). Update older bundled
+ * copies while leaving user-edited themes alone. Returns whether a file was written.
  */
-export function installTheme(options: { activate: boolean }, dir = configDir()) {
+export function installTheme(options: { activate: boolean; opaque?: boolean }, dir = configDir()) {
   try {
-    const target = path.join(dir, "themes", `${THEME}.json`)
+    const target = path.join(dir, "themes", `${options.opaque ? SESSION_THEME : THEME}.json`)
     const existing = existsSync(target) ? readJson(target) : undefined
     const fresh = existing === undefined && !existsSync(target)
     const legacy = !!existing && typeof existing === "object" && "theme" in existing && !("base" in existing)
-    if (!fresh && !legacy) return false
-    writeAtomic(target, readFileSync(bundled, "utf8"))
-    if (fresh && options.activate) activate(dir)
+    let text = readFileSync(bundled, "utf8")
+    let oldSessionTheme = false
+    if (options.opaque) {
+      // OpenTUI's translucent modal backdrop needs a canvas color to blend with.
+      const theme = JSON.parse(text)
+      theme.base.background.base = "#1E1E1E"
+      theme.light.background.base = "#F7F7F2"
+      oldSessionTheme = isDeepStrictEqual(existing, theme)
+      theme.light.background.base = "#F9F8F5"
+      text = JSON.stringify(theme, null, 2) + "\n"
+    }
+    if (!fresh && !legacy && !oldSessionTheme) return false
+    writeAtomic(target, text)
+    if (fresh && options.activate && !options.opaque) activate(dir)
     // OpenCode reads its themes folder at startup and again on SIGUSR2, so the
     // theme is available right away. Without a handler SIGUSR2 would end the
     // process, so only send it when OpenCode is listening.

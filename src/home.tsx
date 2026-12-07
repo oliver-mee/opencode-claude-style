@@ -7,7 +7,7 @@ import { gutter } from "./prompt"
 import { StatusLine } from "./statusline"
 import { type Detached, detach } from "./detach"
 import { drawn, find, isTextarea, placeIn, debug } from "./tree"
-import type { ResolvedOptions } from "./tui"
+import type { ResolvedOptions } from "./config"
 import { Welcome } from "./welcome"
 
 /**

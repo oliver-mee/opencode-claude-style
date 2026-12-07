@@ -1,0 +1,24 @@
+import { expect, test } from "bun:test"
+import { readOptions } from "../src/config"
+
+test("legacy options still work and a structured footer can opt out", () => {
+  expect(readOptions({ sessionStatus: true }).sessionStatus).toBe(true)
+  expect(readOptions({ prompt: false, sessionStatus: true }).sessionStatus).toBe(false)
+  expect(readOptions({ sessionStatus: true, footer: { enabled: false } }).sessionStatus).toBe(false)
+  expect(readOptions({ statusLine: "echo ready" }).statusLine).toEqual({ command: "echo ready", padding: 0 })
+})
+
+test("presets can be overridden and footer order is preserved", () => {
+  const options = readOptions({
+    preset: "minimal",
+    spinner: true,
+    layout: { density: "comfortable", gutter: 1, footerGap: 0 },
+    prompt: { marker: ">", border: "none", cursorColor: "#8272cc" },
+    footer: { fields: ["tokens", "model", "unsupported", "tokens"] },
+  })
+  expect(options.banner).toBe(false)
+  expect(options.spinner).toBe(true)
+  expect(options.layout).toEqual({ gutter: 1, bottomPadding: 1, footerGap: 0, footerInset: 1 })
+  expect(options.promptStyle).toEqual({ marker: ">", border: "none", cursorColor: "#8272cc" })
+  expect(options.footerFields).toEqual(["tokens", "model"])
+})

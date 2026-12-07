@@ -396,7 +396,7 @@ function hasBlankText(node: Renderable, depth = 0): boolean {
  * into also holds the prompt and its autocomplete list (another scroll box), so
  * look from the level above it: the transcript is in a sibling there.
  */
-function findTranscript(from: Renderable) {
+export function findTranscript(from: Renderable) {
   const composer = from.parent
   if (!composer) return
   for (let node = composer, depth = 0; node.parent && depth < 4; node = node.parent, depth++) {

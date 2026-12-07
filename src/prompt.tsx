@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import type { SlotMap } from "@opencode/plugin/tui/context"
-import type { RGBA, Renderable } from "@opentui/core"
+import { RGBA, Yoga, type Renderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import {
   createEffect,
@@ -29,11 +29,12 @@ import {
 import { turnMessages } from "./data"
 import { claude, pick, spinnerFrames, spinnerVerbs, tips } from "./palette"
 import { ACCEPT_COMMAND, dismissSuggestion, suggestion } from "./suggest"
-import type { ResolvedOptions } from "./tui"
+import type { ResolvedOptions } from "./config"
 import { type Detached, detach } from "./detach"
 import { blankBar, drawn, find, interceptSetter, isTextarea, placeBefore, placeIn, textOf, debug } from "./tree"
 import { StatusLine } from "./statusline"
-import { useTranscript } from "./transcript"
+import { SessionStatus } from "./session-status"
+import { findTranscript, useTranscript } from "./transcript"
 
 type Context = Plugin.Context
 type FooterInput = SlotMap["prompt.footer"]
@@ -56,7 +57,8 @@ export const placeholders = {
 }
 
 /** What the prompt's hidden agent row says: the current agent and its color. */
-type Agent = { name: string; color: RGBA }
+type Agent = { name: string; color: RGBA; auto: boolean }
+type PromptInput = Renderable & { cursorColor: RGBA }
 
 /**
  * The parts of OpenCode's prompt this restyles, found from the footer row our
@@ -82,19 +84,19 @@ function promptParts(footer: Renderable, ours: WeakSet<Renderable>) {
 
 function sameAgent(a: Agent | undefined, b: Agent | undefined) {
   if (!a || !b) return a === b
-  return a.name === b.name && a.color.equals(b.color)
+  return a.name === b.name && a.color.equals(b.color) && a.auto === b.auto
 }
 
 /** The current agent, read from the prompt by PromptChrome, for the mode line. */
 const [agent, setAgent] = createSignal<Agent | undefined>(undefined, { equals: sameAgent })
 
 /**
- * Claude Code's mode line, "⏵⏵ build mode on (shift+tab to cycle)", in place of
+ * The mode line, "⏵⏵ Build · auto (shift+tab to cycle)", in place of
  * OpenCode's directory under the prompt. While the current session is busy the
  * claim is released, so OpenCode's own progress and interrupt hint show there.
  * Returns a function that releases it for good.
  */
-export function claimModeLine(context: Context) {
+export function claimModeLine(context: Context, footerInset: number) {
   return createRoot((dispose) => {
     const busy = createMemo(() => {
       const route = context.ui.router.current()
@@ -106,7 +108,7 @@ export function claimModeLine(context: Context) {
         context.ui.slot({
           replace: "prompt.footer.status",
           render: (input) => (
-            <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} marginLeft={2}>
+            <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} paddingLeft={input.sessionID ? footerInset : 0}>
               <ModeLine context={context} agent={agent()} shell={input.mode === "shell"} />
             </box>
           ),
@@ -139,8 +141,8 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   const ours = new WeakSet<Renderable>()
   let row: Renderable | undefined
 
-  const ruled = () => theme().decrease(theme().background.raised.base).a === 0
-  const edge = () => -gutter(dims().width)
+  const ruled = () => props.options.promptStyle.border === "rules"
+  const edge = () => props.input.sessionID ? -props.options.layout.gutter : -gutter(dims().width)
   const rule = () => (
     <box height={1} marginLeft={edge()} marginRight={edge()} flexShrink={0} border={["top"]} borderColor={theme().border.base} />
   )
@@ -154,9 +156,17 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   let top: Renderable | undefined
   let bottom: Renderable | undefined
   let marker: Renderable | undefined
+  let sessionStatus: Renderable | undefined
   let hidden: Renderable[] = []
   const patched = new WeakSet<Renderable>()
   let textarea: Renderable | undefined
+  let coloredCursor: { input: PromptInput; previous: RGBA; accent: RGBA } | undefined
+  function restoreCursor() {
+    if (coloredCursor && !coloredCursor.input.isDestroyed && coloredCursor.input.cursorColor.equals(coloredCursor.accent)) {
+      coloredCursor.input.cursorColor = coloredCursor.previous
+    }
+    coloredCursor = undefined
+  }
   /** OpenCode's latest placeholder (empty in a session), and the suggested prompt showing in its place. */
   let theirs: unknown
   let wrapped = false
@@ -206,7 +216,12 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     const known = (context.data.location.agent.list(here) ?? []).some(
       (a) => a.id.toLowerCase() === name?.toLowerCase() || a.name.toLowerCase() === name?.toLowerCase(),
     )
-    if (name && color && known) setAgent({ name, color })
+    if (label && name && color && known) {
+      // OpenCode renders its live auto-accept indicator just after the agent label.
+      const labels = label.parent ? drawn(label.parent) : []
+      const auto = textOf(labels[labels.indexOf(label) + 1]) === "auto"
+      setAgent({ name, color, auto })
+    }
 
     if (!patched.has(parts.bar)) {
       patched.add(parts.bar)
@@ -215,6 +230,15 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
       limitHeight(parts.textarea)
     }
     textarea = parts.textarea
+    const input = textarea as PromptInput
+    const cursorColor = props.options.promptStyle.cursorColor
+    const accent = cursorColor === "accent" ? theme().hue.interactive[200]
+      : cursorColor === "terminal" ? undefined : RGBA.fromHex(cursorColor)
+    if (coloredCursor && (coloredCursor.input !== input || !accent || !coloredCursor.accent.equals(accent))) restoreCursor()
+    if (accent && input.cursorColor?.equals(theme().text.base) && !input.cursorColor.equals(accent)) {
+      coloredCursor = { input, previous: input.cursorColor, accent }
+      input.cursorColor = accent
+    }
     prompt = parts.anchor
     // A suggestion came or went: put OpenCode's placeholder through the wrapper again.
     if (suggested() !== shown && wrapped) (parts.textarea as unknown as { placeholder: unknown }).placeholder = theirs
@@ -232,7 +256,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     marker ??= make(() => (
       <box position="absolute" top={ruled() ? 1 : 0} left={0} zIndex={1}>
         <text fg={props.input.mode === "shell" ? theme().text.action.primary.selected : theme().text.base} wrapMode="none" selectable={false}>
-          {props.input.mode === "shell" ? "!" : "❯"}
+          {props.input.mode === "shell" ? "!" : props.options.promptStyle.marker}
         </text>
       </box>
     ))
@@ -240,6 +264,18 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     bottom.visible = ruled()
     placeBefore(top, parts.bar)
     placeBefore(bottom, footer)
+    if (props.options.sessionStatus && props.input.sessionID) {
+      sessionStatus ??= make(() => (
+        <SessionStatus
+          context={context}
+          sessionID={() => props.input.sessionID}
+          fields={props.options.footerFields}
+          gap={props.options.layout.footerGap}
+          inset={props.options.layout.footerInset}
+        />
+      ))
+      placeBefore(sessionStatus, footer)
+    }
     placeIn(marker, parts.anchor)
   }
 
@@ -335,6 +371,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
       clearInterval(poll)
       context.renderer.off("frame", fit)
       cap = undefined
+      restoreCursor()
       if (textarea && !textarea.isDestroyed && theirMax !== undefined) (textarea as unknown as { maxHeight: number }).maxHeight = theirMax
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       for (const node of nodes) node.dispose()
@@ -347,8 +384,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
 }
 
 /**
- * Claude Code's footer under the input: "⏵⏵ build mode on (shift+tab to cycle)"
- * or "⏸ plan mode on (shift+tab to cycle)", in the agent's color. It drops the
+ * The agent and its auto-accept indicator, in the agent's color. It drops the
  * cycle hint, then the words, as the terminal narrows.
  */
 function ModeLine(props: { context: Context; agent?: Agent; shell: boolean }) {
@@ -360,7 +396,9 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean }) {
     const label = props.shell ? { glyph: "!", name: "shell" } : modeLabel(props.agent!.name)
     const width = dims().width
     if (width < 50) return { main: label.glyph }
-    const main = `${label.glyph} ${label.name} mode on`
+    const name = label.name.charAt(0).toUpperCase() + label.name.slice(1)
+    const auto = !props.shell && label.name === "build" && props.agent?.auto
+    const main = `${label.glyph} ${name}${auto ? " · auto" : ""}`
     if (width < 70 || props.shell) return { main }
     return { main, hint: ` (${cycle()} to cycle)` }
   }
@@ -398,6 +436,37 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
   const context = props.context
   const theme = () => context.theme
   let box: Renderable | undefined
+  if (props.options.prompt) onMount(() => {
+    const transcript = box && findTranscript(box)
+    const column = transcript?.parent?.parent
+    if (!transcript || !column) return
+    // Only touch the session column that owns both the transcript and composer.
+    let composer = box
+    while (composer?.parent && composer.parent !== column) composer = composer.parent
+    if (composer?.parent !== column || composer === transcript.parent) return
+
+    const { gutter, bottomPadding } = props.options.layout
+    const padding = () => [Yoga.Edge.Left, Yoga.Edge.Right, Yoga.Edge.Bottom].map((edge) => column.getPadding(edge).value)
+    const setPadding = (left: number, right: number, bottom: number) => {
+      column.paddingLeft = left
+      column.paddingRight = right
+      column.paddingBottom = bottom
+    }
+    let previous = padding()
+    const sync = () => {
+      if (column.isDestroyed) return
+      const current = padding()
+      if (current[0] === gutter && current[1] === gutter && current[2] === bottomPadding) return
+      previous = current.map((value, index) => value === (index === 2 ? bottomPadding : gutter) ? previous[index] : value)
+      setPadding(gutter, gutter, bottomPadding)
+    }
+    sync()
+    context.renderer.on("frame", sync)
+    onCleanup(() => {
+      context.renderer.off("frame", sync)
+      if (!column.isDestroyed) setPadding(previous[0], previous[1], previous[2])
+    })
+  })
   if (props.options.transcript) useTranscript(context, () => props.sessionID, () => box)
   const busy = () => context.data.session.status(props.sessionID) === "running"
   const thought = createMemo(() => {
@@ -424,7 +493,7 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
           </Match>
         </Switch>
       </Show>
-      <Show when={props.options.statusLine}>
+      <Show when={!props.options.sessionStatus && props.options.statusLine}>
         {(config: () => NonNullable<ResolvedOptions["statusLine"]>) => (
           <StatusLine context={context} config={config()} sessionID={props.sessionID} />
         )}

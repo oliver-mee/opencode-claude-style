@@ -24,7 +24,7 @@ work exactly as before. None of Claude Code's features are copied.
 | **Welcome banner** | Replaces the OpenCode logo with Claude Code's welcome box: an orange rounded border with the name and version in the top edge, "Welcome back *name*!", **Clawd**, your model and directory, plus "Tips for getting started" and "Recent activity" (your latest OpenCode sessions). Below 64 columns it switches to Claude Code's compact three-line header. |
 | **Clawd** | Drawn from the same quadrant-block characters Claude Code uses (`▐▛███▜▌` / `▝▜█████▛▘` / `▘▘ ▝▝`), with black eyes. |
 | **Prompt** | Sits at the bottom of the home screen, as it does in a session, and spans the full terminal width between two horizontal rules, like Claude Code's input. It starts with Claude Code's `❯` (`!` in shell mode) instead of OpenCode's colored bar, has no filled background, and uses Claude Code's placeholder suggestions (`Try "fix lint errors"`, `Try "how does <filepath> work?"`, …). OpenCode's agent and model row is removed from inside the prompt. |
-| **Mode line** | The bottom line, under the prompt, in place of OpenCode's directory: `⏵⏵ build mode on (shift+tab to cycle)` or `⏸ plan mode on (shift+tab to cycle)`, like Claude Code's. Build is lavender and plan is teal, as in Claude Code, unless you've given the agent a `color`; other agents get `⏵⏵` in their OpenCode color. Shell mode shows `! shell mode on`, and the key shown is whatever `agent.cycle` is bound to. The model isn't shown, as in Claude Code. |
+| **Mode line** | The bottom line names the active OpenCode agent: `⏵⏵ Build · auto` while Build is auto-accepting, `⏵⏵ Build` otherwise, or `⏸ Plan`. Build is lavender and Plan is teal unless you've given the agent a `color`; other agents get `⏵⏵` in their OpenCode color. Shell mode shows `! Shell`. The cycle hint follows the `agent.cycle` binding. |
 | **Spinner line** | While a session is working, shows `✻ Pondering… (12s · ↓ 1.2k tokens · thinking · esc to interrupt)` above the prompt, timed from your message, with `⎿  Tip: …` underneath. The glyph cycles through `· ✢ ✳ ✶ ✻ ✽`, the verb is picked at random from a whimsical list, and a highlight sweeps across it. `thinking` shows while the model is reasoning. The tips are OpenCode's own. OpenCode's own progress indicator is still there. |
 | **Usage line** | Left of `ctrl+p commands` under the prompt, OpenCode's `15.9K (8%)` becomes `14.9k \| ctx 25% \| 5h: 48% \| 7d: 6%`: the session's tokens, how full the context is, and, when you're signed in with a ChatGPT Plus/Pro or Claude Pro/Max subscription, how much of its 5-hour and 7-day limits you've used. In a narrow terminal it drops the token count, then the cost, the context, and the 7-day limit to fit. Once the context is 80% full, `15% context left · /compact` shows beside it, in the warning color. `/limits` opens the details: the session's tokens and cost, and bars for the 5-hour and 7-day limits with when each resets. |
 | **Status line** | Off unless you set the `statusLine` option. Like Claude Code's: a command of yours gets the session's details as JSON on stdin, and its output (ANSI colors and all) shows by the prompt. See [Status line](#status-line). |
@@ -49,6 +49,51 @@ This uses `OPENCODE_CLI_CONFIG_CONTENT` to add the plugin and theme on top of
 your `cli.json`. Your providers, logins, and keybinds still apply. Your config
 files aren't touched, but the plugin does copy `claude-code.json` into
 `~/.config/opencode/themes/` when it loads.
+
+To preview the native session status line:
+
+```sh
+OPENCODE_CLAUDE_STYLE_STATUSLINE=1 ./scripts/preview.sh
+```
+
+It shows the model, selected variant, working directory, and token count with a
+color-changing context bar below the prompt. When OpenViking's OpenCode plugin is active, it also shows the
+connection and the number of recent turns with saved recall in the current
+session. Details such as token counts and limits remain available in `/limits`.
+The preview selects the opaque `claude-code-session` theme so modal overlays
+blend against the app background. Set the plugin option `sessionStatus: true`
+and select that theme for regular use.
+
+### Customise the reskin
+
+Put the overrides in the plugin's `options` in `~/.config/opencode/cli.json`:
+
+```jsonc
+{
+  "theme": { "name": "claude-code-session" },
+  "plugins": [
+    {
+      "package": "/absolute/path/to/opencode-claude-style",
+      "options": {
+        "preset": "claude",
+        "layout": { "density": "compact", "gutter": 0, "footerGap": 0 },
+        "prompt": { "marker": "❯", "border": "rules", "cursorColor": "accent" },
+        "footer": { "enabled": true, "fields": ["model", "effort", "directory", "tokens", "context", "openviking"] }
+      }
+    },
+    "-opencode.prompt.footer"
+  ]
+}
+```
+
+- `preset`: `claude` is the default. `minimal` keeps the prompt and native status line but leaves the welcome screen, spinner, and transcript styling alone.
+- `layout.density`: `compact` removes the built-in session gutter and bottom row; `comfortable` keeps a two-column gutter and one bottom row. Set `gutter` explicitly for 0–8 columns or `footerGap` for 0–2 blank rows between the footer lines.
+- `prompt`: set `enabled: false` (or use the existing `prompt: false`) to keep the original composer. `marker` is a single printable character, `border` is `rules` or `none`, and `cursorColor` is `accent`, `terminal` (leave OpenCode's cursor colour alone), or a `#rrggbb` colour.
+- `footer.fields`: choose the fields and their order. Removing `openviking` also turns off the footer's OpenViking calls. `footer.enabled` supersedes `sessionStatus` when both are set. The existing `statusLine` command remains usable when the native footer is off.
+
+The selected OpenCode theme still controls colours. Layout defaults and option
+parsing are kept in [`src/config.ts`](src/config.ts); presets can be updated there
+without changing the widget lookup and rendering code.
 
 ### Install permanently
 

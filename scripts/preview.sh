@@ -9,6 +9,12 @@
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PLUGIN=$(printf '"%s"' "$ROOT")
+THEME=claude-code
+if [ "${OPENCODE_CLAUDE_STYLE_STATUSLINE:-}" = 1 ]; then
+  PLUGIN=$(printf '{"package":"%s","options":{"sessionStatus":true}}' "$ROOT")
+  THEME=claude-code-session
+fi
 
-OPENCODE_CLI_CONFIG_CONTENT=$(printf '{"theme":{"name":"claude-code"},"plugins":["%s","-opencode.prompt.footer"]}' "$ROOT") \
+OPENCODE_CLI_CONFIG_CONTENT=$(printf '{"theme":{"name":"%s"},"plugins":[%s,"-opencode.prompt.footer"]}' "$THEME" "$PLUGIN") \
   exec "${OPENCODE_BIN:-opencode}" "$@"
