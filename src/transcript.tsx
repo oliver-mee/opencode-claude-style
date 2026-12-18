@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import type { RGBA, Renderable, ScrollBoxRenderable } from "@opentui/core"
 import { Yoga } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
-import { createEffect, createSignal, getOwner, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, getOwner, onCleanup, onMount, Show } from "solid-js"
 import { type Detached, detach } from "./detach"
 import { claudeSummary, formatClock, formatDuration, titlecase, turnOf, turnVerb, type TurnMessage } from "./format"
 import { adoptMarkdown, heldBack } from "./pacing"
@@ -256,6 +256,19 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     return { type: "other" }
   }
 
+  /** The session's messages by ID, its agents as reply footers name them, and the latest prompt; rebuilt only when they change. */
+  const index = createMemo(() => {
+    const messages = context.data.session.message.list(sessionID()) as ReadonlyArray<Message>
+    return {
+      messages,
+      byID: new Map(messages.map((m) => [m.id, m])),
+      agents: new Set(messages.flatMap((m) => (m.type === "assistant" && m.agent ? [titlecase(m.agent)] : []))),
+      latestUser: messages.findLast((m) => m.type === "user"),
+    }
+  })
+  /** A redraw asked for once a row still waiting for its text is due to settle. */
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+
   const sync = () => {
     const host = anchor()
     if (!host || host.isDestroyed) return
@@ -265,11 +278,9 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     for (const d of decorations.values()) d.used = false
     const next = new Set<Renderable>()
     const id = sessionID()
-    const messages = context.data.session.message.list(id) as ReadonlyArray<Message>
-    const byID = new Map(messages.map((m) => [m.id, m]))
-    const agents = new Set(messages.flatMap((m) => (m.type === "assistant" && m.agent ? [titlecase(m.agent)] : [])))
+    const { messages, byID, agents, latestUser } = index()
     const busy = context.data.session.status(id) === "running"
-    const latestUser = messages.findLast((m) => m.type === "user")
+    let unsettled = false
     const footers = new Map<string, Renderable[]>()
     let user: Message | undefined
     let folds = 0
@@ -277,7 +288,10 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
 
     for (const node of scroll.getChildren()) {
       const row = settle(node, classify(node, byID, agents))
-      if (row.type === "unsettled") hide(node, next)
+      if (row.type === "unsettled") {
+        unsettled = true
+        hide(node, next)
+      }
       else if (row.type === "user") {
         user = byID.get(row.messageID)
         restyleUser(node)
@@ -352,6 +366,14 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
       d.dispose()
       decorations.delete(key)
     }
+    // A row still waiting for its text shows as OpenCode drew it after 250ms (see
+    // settle); make sure a pass runs then, even if nothing else redraws.
+    if (unsettled && !settleTimer) {
+      settleTimer = setTimeout(() => {
+        settleTimer = undefined
+        context.renderer.requestRender()
+      }, 260)
+    }
   }
 
   const safeSync = () => {
@@ -364,13 +386,14 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
 
   onMount(() => {
     // Restyle just before every frame is drawn, so new rows never show unstyled,
-    // even for a frame. The timer catches rows that settle while nothing redraws.
+    // even for a frame. Every change OpenCode makes draws a frame, so no polling.
     const host = anchor()
     const stop = host && onBeforeRender(host, safeSync)
-    const timer = setInterval(safeSync, 100)
+    // The first pass, before anything else redraws.
+    context.renderer.requestRender()
     onCleanup(() => {
       stop?.()
-      clearInterval(timer)
+      if (settleTimer) clearTimeout(settleTimer)
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       for (const d of decorations.values()) d.dispose()
       decorations.clear()
