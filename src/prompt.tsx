@@ -60,7 +60,13 @@ export const placeholders = {
 }
 
 /** What the prompt's hidden agent row says: the current agent and its color. */
-type Agent = { name: string; color: RGBA; auto: boolean }
+type Agent = {
+  name: string
+  color: RGBA
+  auto: boolean
+  /** OpenCode's workspace-limit warning from the same row ("$1.20 left", "Limit reached"), in its color. */
+  limit?: { text: string; color: RGBA }
+}
 type PromptInput = Renderable & { cursorColor: RGBA }
 
 /**
@@ -87,8 +93,12 @@ function promptParts(footer: Renderable, ours: WeakSet<Renderable>) {
 
 function sameAgent(a: Agent | undefined, b: Agent | undefined) {
   if (!a || !b) return a === b
-  return a.name === b.name && a.color.equals(b.color) && a.auto === b.auto
+  return a.name === b.name && a.color.equals(b.color) && a.auto === b.auto &&
+    a.limit?.text === b.limit?.text && (a.limit?.color.equals(b.limit!.color) ?? !b.limit)
 }
+
+/** OpenCode's limit warning in the prompt's agent row (`limitLabel` in its usage component). */
+const LIMIT_TEXT = /^(Limit reached|\$[\d.,]+[kKmM]? left)$/
 
 /** The current agent, read from the prompt by PromptChrome, for the mode line. */
 const [agent, setAgent] = createSignal<Agent | undefined>(undefined, { equals: sameAgent })
@@ -236,11 +246,14 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     const known = (context.data.location.agent.list(here) ?? []).some(
       (a) => a.id.toLowerCase() === name?.toLowerCase() || a.name.toLowerCase() === name?.toLowerCase(),
     )
-    if (label && name && color && known) {
+    const read = !!(label && name && color && known)
+    if (read) {
       // OpenCode renders its live auto-accept indicator just after the agent label.
-      const labels = label.parent ? drawn(label.parent) : []
-      const auto = textOf(labels[labels.indexOf(label) + 1]) === "auto"
-      setAgent({ name, color, auto })
+      const labels = label!.parent ? drawn(label!.parent) : []
+      const auto = textOf(labels[labels.indexOf(label!) + 1]) === "auto"
+      const warning = find(parts.meta!, (node) => LIMIT_TEXT.test(textOf(node) ?? ""))
+      const warningColor = (warning as { fg?: RGBA } | undefined)?.fg
+      setAgent({ name: name!, color: color!, auto, limit: warning && warningColor ? { text: textOf(warning)!, color: warningColor } : undefined })
     }
 
     if (!patched.has(parts.bar)) {
@@ -279,9 +292,12 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     }
     if (before.top !== 0) input.paddingTop = 0
     if (before.left !== 1) input.paddingLeft = 1
-    for (const node of [parts.meta, parts.blank]) {
-      if (node && node.visible) node.visible = false
-    }
+    // The agent row goes only once the mode line has an agent to show (this one, or
+    // the last one when a narrow terminal drops it); until then it stays as drawn.
+    const haveAgent = read || !!agent()
+    if (parts.meta && !haveAgent && !parts.meta.visible) parts.meta.visible = true
+    const hide = [haveAgent ? parts.meta : undefined, parts.blank].filter((node): node is Renderable => !!node)
+    for (const node of hide) if (node.visible) node.visible = false
     hidden = [parts.meta, parts.blank].filter((node): node is Renderable => !!node)
 
     top ??= make(rule)
@@ -471,6 +487,7 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean; busy
         <text wrapMode="none" selectable={false}>
           <span style={{ fg: color() }}>{t().main}</span>
           <span style={{ fg: theme().text.muted }}>{t().hint ?? ""}</span>
+          {props.agent?.limit && !props.shell ? <span style={{ fg: props.agent.limit.color }}>{`  ${props.agent.limit.text}`}</span> : ""}
         </text>
       )}
     </Show>
