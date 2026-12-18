@@ -242,8 +242,8 @@ OpenCode styling:
 
 - OpenCode 2 gives plugins slots only for the home footer, the prompt footer and
   its status area, the area above the session prompt, the sidebar, and the app
-  root. The mode line, the usage line, the spinner line, and the removed home
-  footer use those. Everything else the plugin changes (the logo, the prompt's
+  root. The mode line, the usage line, the spinner line, and the home screen's
+  restyle use those. Everything else the plugin changes (the logo, the prompt's
   inside, the home screen's layout, and the transcript) is found in the rendered
   layout: the logo's box (hidden, with the banner put in its place), the prompt's
   agent and model row (hidden, and read to get the current agent), its colored
