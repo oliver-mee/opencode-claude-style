@@ -1,8 +1,9 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import type { SlotMap } from "@opencode/plugin/tui/context"
-import { RGBA, Yoga, type Renderable } from "@opentui/core"
+import { RGBA, TextAttributes, Yoga, type BoxRenderable, type Renderable, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
+import { autocompleteChrome } from "./autocomplete"
 import {
   createEffect,
   createMemo,
@@ -31,7 +32,7 @@ import { claude, pick, spinnerFrames, spinnerVerbs, tips } from "./palette"
 import { ACCEPT_COMMAND, dismissSuggestion, suggestion } from "./suggest"
 import type { ResolvedOptions } from "./config"
 import { type Detached, detach } from "./detach"
-import { blankBar, drawn, find, interceptSetter, isTextarea, placeBefore, placeIn, textOf, debug } from "./tree"
+import { blankBar, drawn, find, idOf, interceptSetter, isTextarea, onBeforeRender, placeBefore, placeIn, textOf, debug } from "./tree"
 import { StatusLine } from "./statusline"
 import { SessionStatus } from "./session-status"
 import { findTranscript, useTranscript } from "./transcript"
@@ -92,24 +93,26 @@ const [agent, setAgent] = createSignal<Agent | undefined>(undefined, { equals: s
 
 /**
  * The mode line, "⏵⏵ Build · auto (shift+tab to cycle)", in place of
- * OpenCode's directory under the prompt. While the current session is busy the
- * claim is released, so OpenCode's own progress and interrupt hint show there.
+ * OpenCode's directory under the prompt. While busy, keep the native interrupt
+ * state and put the agent label beside it when the custom spinner is in use.
  * Returns a function that releases it for good.
  */
-export function claimModeLine(context: Context, footerInset: number) {
+export function claimModeLine(context: Context, footerInset: number, spinner: boolean) {
   return createRoot((dispose) => {
     const busy = createMemo(() => {
       const route = context.ui.router.current()
       return route.type === "session" && context.data.session.status(route.sessionID) === "running"
     })
     createEffect(() => {
-      if (busy()) return
+      const running = busy()
+      if (running && !spinner) return
       onCleanup(
         context.ui.slot({
-          replace: "prompt.footer.status",
-          render: (input) => (
-            <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} paddingLeft={input.sessionID ? footerInset : 0}>
-              <ModeLine context={context} agent={agent()} shell={input.mode === "shell"} />
+          ...(running ? { prepend: "prompt.footer.status" as const } : { replace: "prompt.footer.status" as const }),
+          render: (input: FooterInput) => (
+            <box flexDirection="row" flexGrow={running ? 0 : 1} flexShrink={1} minWidth={0}
+              paddingLeft={input.sessionID ? footerInset : 0} marginRight={running ? 1 : 0}>
+              <ModeLine context={context} agent={agent()} shell={input.mode === "shell"} busy={busy()} />
             </box>
           ),
         }),
@@ -138,6 +141,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   const theme = () => context.theme
   const dims = useTerminalDimensions()
   const owner = getOwner()
+  const autocomplete = autocompleteChrome(context)
   const ours = new WeakSet<Renderable>()
   let row: Renderable | undefined
 
@@ -158,6 +162,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   let marker: Renderable | undefined
   let sessionStatus: Renderable | undefined
   let hidden: Renderable[] = []
+  let nativeSpinner: Renderable | undefined
   const patched = new WeakSet<Renderable>()
   let textarea: Renderable | undefined
   let coloredCursor: { input: PromptInput; previous: RGBA; accent: RGBA } | undefined
@@ -208,6 +213,17 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     const footer = row.parent
     const parts = promptParts(footer, ours)
     if (!parts) return
+    autocomplete.sync(parts.anchor)
+    const interrupt = props.options.spinner && props.input.sessionID &&
+      context.data.session.status(props.input.sessionID) === "running"
+      ? find(footer, (node) => /^esc (again to )?interrupt$/.test(textOf(node) ?? "")) : undefined
+    const siblings = interrupt?.parent && drawn(interrupt.parent)
+    const spinner = interrupt && siblings?.[siblings.indexOf(interrupt) - 1]
+    if (nativeSpinner !== spinner) {
+      if (nativeSpinner && !nativeSpinner.isDestroyed) nativeSpinner.visible = true
+      nativeSpinner = spinner
+      if (nativeSpinner) nativeSpinner.visible = false
+    }
     const label = parts.meta && find(parts.meta, (node) => textOf(node) !== undefined && textOf(node) !== "")
     const name = textOf(label)
     const color = (label as { fg?: RGBA } | undefined)?.fg
@@ -369,6 +385,8 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     onCleanup(() => {
       clearTimeout(timer)
       clearInterval(poll)
+      autocomplete.dispose()
+      if (nativeSpinner && !nativeSpinner.isDestroyed) nativeSpinner.visible = true
       context.renderer.off("frame", fit)
       cap = undefined
       restoreCursor()
@@ -387,7 +405,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
  * The agent and its auto-accept indicator, in the agent's color. It drops the
  * cycle hint, then the words, as the terminal narrows.
  */
-function ModeLine(props: { context: Context; agent?: Agent; shell: boolean }) {
+function ModeLine(props: { context: Context; agent?: Agent; shell: boolean; busy: boolean }) {
   const theme = () => props.context.theme
   const dims = useTerminalDimensions()
   const cycle = () => props.context.keymap.shortcuts("agent.cycle")[0] ?? "tab"
@@ -399,7 +417,7 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean }) {
     const name = label.name.charAt(0).toUpperCase() + label.name.slice(1)
     const auto = !props.shell && label.name === "build" && props.agent?.auto
     const main = `${label.glyph} ${name}${auto ? " · auto" : ""}`
-    if (width < 70 || props.shell) return { main }
+    if (width < 70 || props.shell || props.busy) return { main }
     return { main, hint: ` (${cycle()} to cycle)` }
   }
   const color = () => {
@@ -436,6 +454,7 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
   const context = props.context
   const theme = () => context.theme
   let box: Renderable | undefined
+  let permissionAnchor: Renderable | undefined
   if (props.options.prompt) onMount(() => {
     const transcript = box && findTranscript(box)
     const column = transcript?.parent?.parent
@@ -467,6 +486,39 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
       if (!column.isDestroyed) setPadding(previous[0], previous[1], previous[2])
     })
   })
+  if (props.options.prompt) onMount(() => {
+    const host = box
+    const anchor = permissionAnchor
+    if (!host || !anchor) return
+    let panel: BoxRenderable | undefined
+    let header: TextRenderable | undefined
+    let background: RGBA | undefined
+    let attributes: number | undefined
+    function restore() {
+      if (panel && !panel.isDestroyed && background) panel.backgroundColor = background
+      if (header && !header.isDestroyed && attributes !== undefined) header.attributes = attributes
+    }
+    const stop = onBeforeRender(anchor, () => {
+      const composer = host.parent
+      const next = (composer ? find(composer, (node) => idOf(node) === "session.permission") : undefined) as BoxRenderable | undefined
+      if (next !== panel) {
+        restore()
+        panel = next
+        background = panel?.backgroundColor
+        const title = panel && find(panel, (node) => textOf(node) === "Permission required")
+        const titleRow = title?.parent
+        const headerRows = titleRow?.parent && drawn(titleRow.parent)
+        const targetRow = titleRow && headerRows?.[headerRows.indexOf(titleRow) + 1]
+        header = (targetRow && drawn(targetRow).filter((node) => !!textOf(node)).at(-1) || title) as TextRenderable | undefined
+        attributes = header?.attributes
+      }
+      if (panel && !panel.backgroundColor.equals(theme().background.base)) panel.backgroundColor = theme().background.base
+      if (header && attributes !== undefined && header.attributes !== (attributes | TextAttributes.BOLD)) {
+        header.attributes = attributes | TextAttributes.BOLD
+      }
+    })
+    onCleanup(() => { stop(); restore() })
+  })
   if (props.options.transcript) useTranscript(context, () => props.sessionID, () => box)
   const busy = () => context.data.session.status(props.sessionID) === "running"
   const thought = createMemo(() => {
@@ -479,10 +531,13 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
   })
   return (
     <box ref={(r: Renderable) => (box = r)} flexDirection="column" flexShrink={0}>
+      <Show when={props.options.prompt}>
+        <box ref={(r: Renderable) => (permissionAnchor = r)} position="absolute" width={0} height={0} />
+      </Show>
       <Show when={props.options.spinner}>
         <Switch>
           <Match when={busy()}>
-            <Spinner context={context} sessionID={props.sessionID} />
+            <Spinner context={context} sessionID={props.sessionID} nativeInterrupt={props.options.prompt} />
           </Match>
           <Match when={thought()}>
             <box flexDirection="row" paddingBottom={1} flexShrink={0}>
@@ -507,8 +562,9 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
  * "✻ Pondering… (12s · ↓ 1.2k tokens · thinking)", timed from your message, with
  * a tip underneath. The glyph cycles and the verb shimmers.
  */
-function Spinner(props: { context: Context; sessionID: string }) {
+function Spinner(props: { context: Context; sessionID: string; nativeInterrupt: boolean }) {
   const theme = () => props.context.theme
+  const dims = useTerminalDimensions()
   const [tick, setTick] = createSignal(0)
   const mounted = Date.now()
   const verb = spinnerVerbs[Math.floor(Math.random() * spinnerVerbs.length)]
@@ -523,14 +579,18 @@ function Spinner(props: { context: Context; sessionID: string }) {
   const details = () => {
     tick()
     const p = progress()
-    return [
+    const parts = [
       formatDuration(Date.now() - (p?.start ?? mounted)),
       p?.tokens ? `↓ ${formatTokens(p.tokens)}` : undefined,
-      p?.thinking ? "thinking" : undefined,
-      interrupt() ? `${interrupt()} to interrupt` : undefined,
+      p?.thinking ? "thinking" : p?.usingTool ? "using tools" : undefined,
+      !props.nativeInterrupt && interrupt() ? `${interrupt()} to interrupt` : undefined,
     ]
-      .filter(Boolean)
-      .join(" · ")
+    const room = dims().width - 34
+    for (const index of [0, 1]) {
+      if (parts.filter(Boolean).join(" · ").length <= room) break
+      parts[index] = undefined
+    }
+    return parts.filter(Boolean).join(" · ")
   }
   const shimmer = () => pick(claude.shimmer, props.context.themeMode)
   const label = `${verb}…`
@@ -539,17 +599,19 @@ function Spinner(props: { context: Context; sessionID: string }) {
 
   return (
     <box flexDirection="column" paddingBottom={1} flexShrink={0}>
-      <text wrapMode="none" selectable={false}>
+      <text wrapMode="none" truncate selectable={false}>
         <span style={{ fg: claude.body }}>{glyph()} </span>
         <For each={Array.from(label)}>
           {(char, i) => <span style={{ fg: Math.abs(i() - sweep()) <= 1 ? shimmer() : claude.body }}>{char}</span>}
         </For>
-        <span style={{ fg: theme().text.muted }}> ({details()})</span>
+        <span style={{ fg: theme().text.muted }}>{details() ? ` (${details()})` : ""}</span>
       </text>
-      <text fg={theme().text.muted} wrapMode="none" selectable={false}>
-        {"  ⎿  Tip: "}
-        {tip}
-      </text>
+      <Show when={dims().width >= 88 && dims().height >= 20}>
+        <text fg={theme().text.muted} wrapMode="none" truncate selectable={false}>
+          {"  ⎿  Tip: "}
+          {tip}
+        </text>
+      </Show>
     </box>
   )
 }

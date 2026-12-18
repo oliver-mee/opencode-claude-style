@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
-import type { RGBA, Renderable } from "@opentui/core"
+import type { RGBA, Renderable, ScrollBoxRenderable } from "@opentui/core"
+import { useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, getOwner, onCleanup, onMount, Show } from "solid-js"
 import { type Detached, detach } from "./detach"
 import { claudeSummary, formatClock, formatDuration, turnOf, turnVerb, type TurnMessage } from "./format"
@@ -52,8 +53,10 @@ async function setVerbosity(context: Context, target: string) {
  */
 export function ExpandKey(props: { context: Context }) {
   const context = props.context
+  const renderer = useRenderer()
   let restoreThinking = false
   let defaulted = false
+  let changing = false
   const toggleThinking = () => context.keymap.dispatch(THINKING_COMMAND)
   // Read outside the layer: the command list it comes from includes the layer.
   const [level, setLevel] = createSignal<string | undefined>()
@@ -73,15 +76,23 @@ export function ExpandKey(props: { context: Context }) {
         group: "Session",
         bind: "ctrl+o",
         palette: true,
-        run() {
+        async run() {
+          if (changing) return
+          changing = true
+          const release = pinReadingPosition(context, renderer.root)
           const expand = verbosity(context) !== "high"
-          void setVerbosity(context, expand ? "high" : "low")
-          if (expand && thinkingHidden(context)) {
-            restoreThinking = true
-            toggleThinking()
-          } else if (!expand && restoreThinking) {
-            restoreThinking = false
-            if (!thinkingHidden(context)) toggleThinking()
+          try {
+            if (expand && thinkingHidden(context)) {
+              restoreThinking = true
+              toggleThinking()
+            } else if (!expand && restoreThinking) {
+              restoreThinking = false
+              if (!thinkingHidden(context)) toggleThinking()
+            }
+            await setVerbosity(context, expand ? "high" : "low")
+          } finally {
+            release?.()
+            changing = false
           }
         },
       },
@@ -94,6 +105,35 @@ export function ExpandKey(props: { context: Context }) {
     restoreThinking = false
   })
   return null
+}
+
+/** Keep a stable prompt row in view while verbosity rebuilds the tool rows around it. */
+function pinReadingPosition(context: Context, root: Renderable) {
+  const route = context.ui.router.current()
+  if (route.type !== "session") return
+  const prompts = context.data.session.message.list(route.sessionID).filter((message) => message.type === "user")
+  let mounted: Renderable | undefined
+  for (let index = prompts.length - 1; index >= 0 && !mounted; index--) {
+    mounted = root.findDescendantById(prompts[index].id)
+  }
+  let ancestor = mounted?.parent
+  while (ancestor && !("verticalScrollBar" in ancestor)) ancestor = ancestor.parent
+  const scroll = ancestor as (ScrollBoxRenderable & {
+    anchor?: (node: Renderable) => () => void
+    afterLayout?: (callback: () => void) => void
+  }) | undefined
+  if (!scroll?.anchor || !scroll.afterLayout || scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height) return
+  const top = scroll.viewport.y
+  const bottom = top + scroll.viewport.height
+  const promptIDs = new Set(prompts.map((message) => message.id))
+  const visible = scroll.getChildren().filter((node) => node.height > 0 && node.y < bottom && node.y + node.height > top)
+  const node = visible.find((node) => promptIDs.has(node.id)) ?? visible[0]
+  if (!node) return
+  const unpin = scroll.anchor(node)
+  return () => {
+    // Keep the anchor through the rebuild and the follow-up layout of restyled rows.
+    if (!scroll.isDestroyed) scroll.afterLayout?.(() => scroll.afterLayout?.(unpin))
+  }
 }
 
 /** The parts of an OpenCode session message the transcript reads. */
@@ -332,11 +372,12 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     if (!label || !parent) return
     const siblings = kids(parent)
     const icon = textOf(siblings[siblings.indexOf(label) - 1])?.trim()
-    const text = claudeSummary(textOf(label)!, icon !== "+" && icon !== "−")!
+    const active = icon !== "+" && icon !== "−" && icon !== "-"
+    const text = claudeSummary(textOf(label)!, active)!
     hide(label, next)
     placeBefore(
-      decoration(`fold:${key}`, { text, fg: (label as { fg?: RGBA }).fg }, (data) => (
-        <text flexGrow={1} wrapMode="none" fg={data().fg} selectable={false}>
+      decoration(`fold:${key}`, { text, active }, (data) => (
+        <text flexGrow={1} minWidth={0} wrapMode="none" truncate fg={data().active ? theme().hue.interactive[200] : theme().text.muted} selectable={false}>
           {data().text}
         </text>
       )),

@@ -71,7 +71,10 @@ describe("installTheme", () => {
     const sessionTarget = path.join(dir, "themes", `${SESSION_THEME}.json`)
     const options = { activate: false, opaque: true }
     installTheme(options, dir)
-    const oldCopy = readFileSync(sessionTarget, "utf8").replace("#F9F8F5", "#F7F7F2")
+    const previous = structuredClone(theme)
+    previous.base.background.base = "#1E1E1E"
+    previous.light.background.base = "#F7F7F2"
+    const oldCopy = JSON.stringify(previous)
     writeFileSync(sessionTarget, oldCopy)
     expect(installTheme(options, dir)).toBe(true)
     expect(JSON.parse(readFileSync(sessionTarget, "utf8")).light.background.base).toBe("#F9F8F5")

@@ -14,6 +14,7 @@ type Options = {
   context: Context
   /** The banner's width: the home screen's, inside OpenCode's padding. */
   width: number
+  title: string
   /** Overrides the name shown in "Welcome back <name>!". */
   name?: string
 }
@@ -34,14 +35,14 @@ export function Welcome(props: Options) {
   return (
     <Show
       when={props.width >= WIDE_MIN}
-      fallback={<Condensed context={context} version={version()} model={model()} cwd={cwd()} width={props.width} />}
+      fallback={<Condensed context={context} title={props.title} version={version()} model={model()} cwd={cwd()} width={props.width} />}
     >
       <Banner {...props} version={version()} model={model()} cwd={cwd()} />
     </Show>
   )
 }
 
-function Condensed(props: { context: Context; version: string; model?: string; cwd: string; width: number }) {
+function Condensed(props: Options & { version: string; model?: string; cwd: string }) {
   const theme = () => props.context.theme
   const textWidth = () => Math.max(1, props.width - 11)
   return (
@@ -49,7 +50,7 @@ function Condensed(props: { context: Context; version: string; model?: string; c
       <Clawd />
       <box flexDirection="column" flexShrink={1}>
         <text wrapMode="none">
-          <span style={{ fg: theme().text.base, bold: true }}>OpenCode</span>
+          <span style={{ fg: theme().text.base, bold: true }}>{truncateEnd(props.title, Math.max(1, textWidth() - props.version.length - 2))}</span>
           <span style={{ fg: theme().text.muted }}> v{props.version}</span>
         </text>
         <text fg={theme().text.muted} wrapMode="none">
@@ -76,8 +77,8 @@ function Banner(
   const right = () => inner() - left() - 1
   const name = createMemo(() => props.name ?? safeUsername())
 
-  // ╭─── OpenCode v1.2.3 ─────────────╮
-  const title = () => `OpenCode`
+  // ╭─── OpenClaude v1.2.3 ─────────────╮
+  const title = () => truncateEnd(props.title, Math.max(1, props.width - 7 - titleVersion().length))
   const titleVersion = () => ` v${props.version}`
   const fill = () => Math.max(0, props.width - 5 - title().length - titleVersion().length - 2)
 

@@ -193,6 +193,17 @@ describe("turnProgress", () => {
     expect(turnProgress(messages)?.thinking).toBe(false)
   })
 
+  test("is using tools while the latest part is a running tool", () => {
+    const tool = { type: "tool", state: { status: "running" } }
+    const messages: TurnMessage[] = [
+      { id: "u1", type: "user", time: { created: 50 } },
+      { id: "a1", type: "assistant", time: { created: 60 }, content: [tool] },
+    ]
+    expect(turnProgress(messages)?.usingTool).toBe(true)
+    tool.state.status = "completed"
+    expect(turnProgress(messages)?.usingTool).toBeUndefined()
+  })
+
   test("only counts the latest turn", () => {
     const messages: TurnMessage[] = [
       { id: "u1", type: "user", time: { created: 0 } },

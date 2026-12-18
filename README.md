@@ -95,6 +95,23 @@ The selected OpenCode theme still controls colours. Layout defaults and option
 parsing are kept in [`src/config.ts`](src/config.ts); presets can be updated there
 without changing the widget lookup and rendering code.
 
+### Autocomplete viewport
+
+The plugin restyles the stock OpenCode autocomplete menu without replacing its
+keyboard or mouse handling.
+Stock OpenCode v2.4.5 still shows at most ten rows at
+once. The optional [v2.4.5 viewport patch](patches/opencode-v2.4.5-autocomplete-viewport.patch)
+gives long command descriptions a second row and uses up to 12 terminal rows or
+half the terminal height, whichever is smaller. All matches remain scrollable.
+Apply it in a separate OpenCode source checkout:
+
+```sh
+git apply /path/to/opencode-claude-style/patches/opencode-v2.4.5-autocomplete-viewport.patch
+bun run dev:live /path/to/project
+```
+
+The patch is not required for the plugin and does not replace the installed CLI.
+
 ### Install permanently
 
 Clone this repo somewhere, then add the folder to the `plugins` list in
@@ -145,6 +162,7 @@ Pass options with the object form of a `plugins` entry:
 | `suggestions` | `false` | After each turn, suggest your next prompt in the empty prompt; <kbd>tab</kbd> accepts it. Each suggestion is one more request on the session's model, with the whole conversation as context, so it costs tokens (or subscription usage) on every turn. Needs `prompt`. |
 | `statusLine` | none | A command whose output shows by the prompt, like Claude Code's status line: a string, or `{ "command": "…", "padding": 2 }` to indent it. See [Status line](#status-line). |
 | `name` | your OS user | The name in "Welcome back *name*!". |
+| `bannerTitle` | `OpenClaude` | The title in the welcome banner's top edge and the compact header. |
 | `activateTheme` | `true` | Pick `claude-code` in `cli.json` the first time the plugin installs it, if no theme is chosen there. |
 
 ## Subscription limits
@@ -273,8 +291,8 @@ OpenCode styling:
   until auto-compact, as Claude Code's does.
 - The token count in the spinner line is estimated from the text streamed so
   far, until OpenCode reports the real count at the end of each step.
-- While a session is busy, OpenCode shows its own `esc interrupt` indicator where
-  the mode line is, so the mode line comes back when the turn finishes.
+- While a session is busy, the mode line leaves room for OpenCode's own interrupt
+  indicator. The native spinner is hidden when the reskin's spinner is active.
 - The `shift+tab agents` and `ctrl+p commands` hints stay at the right of the
   mode line, as in OpenCode. With OpenCode's built-in footer turned off, the
   plugin draws them, along with OpenCode's count of running subagents and shells.

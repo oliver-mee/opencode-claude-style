@@ -48,6 +48,17 @@ export function installTheme(options: { activate: boolean; opaque?: boolean }, d
       theme.light.background.base = "#F7F7F2"
       oldSessionTheme = isDeepStrictEqual(existing, theme)
       theme.light.background.base = "#F9F8F5"
+      oldSessionTheme ||= isDeepStrictEqual(existing, theme)
+      // Use quiet row fills, with a stronger but text-safe tint on changed words.
+      for (const [diff, colors] of [
+        [theme.base.diff, { rows: ["#253329", "#38282D"], words: ["#365741", "#633D48"] }],
+        [theme.light.diff, { rows: ["#E9F0E7", "#F4E7E8"], words: ["#C8DECA", "#EAC5CA"] }],
+      ]) {
+        const [added, removed] = colors.rows
+        diff.background = { ...diff.background, added, removed }
+        diff.lineNumber.background = { added, removed }
+        diff.highlight = { added: colors.words[0], removed: colors.words[1] }
+      }
       text = JSON.stringify(theme, null, 2) + "\n"
     }
     if (!fresh && !legacy && !oldSessionTheme) return false

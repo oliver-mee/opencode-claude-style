@@ -1,6 +1,37 @@
 const footerFields = ["model", "effort", "directory", "tokens", "context", "openviking"] as const
 export type FooterField = typeof footerFields[number]
 
+export function footerSeparator(previous: FooterField | undefined, field: FooterField) {
+  if (!previous) return ""
+  if (previous === "model" && field === "effort") return " · "
+  if (previous === "tokens" && field === "context") return " "
+  return " │ "
+}
+
+export function fitFooter(fields: readonly FooterField[], values: Partial<Record<FooterField, string>>, columns: number) {
+  const visible = fields.filter((field) => values[field])
+  const width = () => visible.reduce((total, field, index) =>
+    total + Bun.stringWidth(footerSeparator(visible[index - 1], field) + values[field]), 0)
+  for (const field of ["directory", "model"] as const) {
+    const value = values[field]
+    if (!value || !visible.includes(field)) continue
+    const target = Math.max(8, Bun.stringWidth(value) - Math.max(0, width() - columns))
+    if (Bun.stringWidth(value) <= target) continue
+    let shortened = ""
+    for (const char of value) {
+      if (Bun.stringWidth(shortened + char) >= target) break
+      shortened += char
+    }
+    values[field] = shortened + "…"
+  }
+  for (const field of ["directory", "effort", "model", "openviking", "tokens", "context"] as const) {
+    if (width() <= columns || visible.length <= 1) break
+    const index = visible.indexOf(field)
+    if (index !== -1) visible.splice(index, 1)
+  }
+  return visible.map((field) => ({ field, text: values[field]! }))
+}
+
 const claude = {
   banner: true, prompt: true, spinner: true, transcript: true, usage: true,
   suggestions: false, activateTheme: true, sessionStatus: false,
@@ -34,6 +65,7 @@ export function readOptions(raw: unknown) {
     suggestions: flag(opts.suggestions, preset.suggestions),
     activateTheme: flag(opts.activateTheme, preset.activateTheme),
     name: typeof opts.name === "string" ? opts.name.trim() || undefined : undefined,
+    bannerTitle: typeof opts.bannerTitle === "string" ? opts.bannerTitle.trim() || "OpenClaude" : "OpenClaude",
     sessionStatus: promptEnabled && fields.length > 0 && flag(footer.enabled, flag(opts.sessionStatus, preset.sessionStatus)),
     footerFields: fields,
     statusLine: typeof statusLine.command === "string" && statusLine.command.trim()

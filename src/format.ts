@@ -72,7 +72,7 @@ export type TurnPart = {
   type: string
   text?: string
   time?: { created?: number; completed?: number }
-  state?: { input?: unknown }
+  state?: { input?: unknown; status?: string }
 }
 
 /**
@@ -138,7 +138,8 @@ export function turnProgress(messages: ReadonlyArray<TurnMessage>) {
   }
   const latest = replies.at(-1)?.content?.at(-1)
   const thinking = latest?.type === "reasoning" && latest.time?.completed === undefined
-  return { start: messages[index].time.created, tokens, thinking }
+  const usingTool = latest?.type === "tool" && latest.state?.status === "running"
+  return { start: messages[index].time.created, tokens, thinking, ...(usingTool ? { usingTool } : {}) }
 }
 
 function estimateTokens(parts: ReadonlyArray<TurnPart>) {

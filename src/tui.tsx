@@ -24,7 +24,7 @@ export default Plugin.define({
     if (options.prompt) {
       claims.push(
         context.ui.slot({ prepend: "prompt.footer", render: (input) => <PromptChrome context={context} options={options} input={input} /> }),
-        claimModeLine(context, options.layout.footerInset),
+        claimModeLine(context, options.layout.footerInset, options.spinner),
       )
     }
     if (options.transcript) {

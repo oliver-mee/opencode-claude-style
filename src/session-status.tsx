@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { basename } from "node:path"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor } from "solid-js"
-import type { FooterField } from "./config"
+import { fitFooter, footerSeparator, type FooterField } from "./config"
 import { formatCount } from "./format"
 import { sessionUsage } from "./usage"
 
@@ -27,6 +27,8 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
   const { context } = props
   const theme = () => context.theme
   const dims = useTerminalDimensions()
+  const [width, setWidth] = createSignal(0)
+  const columns = () => Math.max(1, (width() || dims().width) - props.inset)
   const session = () => {
     const id = props.sessionID()
     return id ? context.data.session.get(id) : undefined
@@ -92,7 +94,7 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
   })
 
   const percent = () => usage()?.percent
-  const barLength = () => dims().width < 70 ? 5 : 10
+  const barLength = () => columns() < 70 ? 5 : 10
   const filled = () => Math.floor(barLength() * Math.max(0, Math.min(100, percent() ?? 0)) / 100)
   const barColor = () => {
     const used = percent() ?? 0
@@ -106,38 +108,43 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
   const values = {
     model,
     effort,
-    directory: () => dims().width >= 55 ? basename(location().directory) : undefined,
-    tokens: () => dims().width >= 55 && usage() ? formatCount(usage()!.tokens) : undefined,
+    directory: () => basename(location().directory),
+    tokens: () => usage() ? formatCount(usage()!.tokens) : undefined,
     context: () => percent() === undefined ? undefined : `${percent()}%`,
     openviking: () => connection() === "ok" ? "OV ✓" : connection() === "error" ? "OV unavailable"
       : connection() === "disabled" ? "OV off" : recall() ? "OV" : undefined,
   }
-  const visible = createMemo(() => props.fields.filter((field) => values[field]()))
-  const separator = (field: FooterField, index: number) => {
-    const previous = visible()[index - 1]
-    if (previous === undefined) return ""
-    if (previous === "model" && field === "effort") return " · "
-    if (previous === "tokens" && field === "context") return " "
-    return " │ "
-  }
+  const recallLabel = () => recall() ? ` · ${recall()} saved ${recall() === 1 ? "turn" : "turns"}` : ""
+  const visible = createMemo(() => {
+    const text: Partial<Record<FooterField, string>> = {}
+    for (const field of props.fields) text[field] = values[field]()
+    if (text.context) text.context = " ".repeat(barLength() + 1) + text.context
+    if (text.openviking && columns() >= 88) text.openviking += recallLabel()
+    return fitFooter(props.fields, text, columns())
+  })
 
   return (
-    <box flexDirection="row" paddingLeft={props.inset} marginBottom={props.gap} visible={visible().length > 0} flexShrink={0} width="100%">
-      <For each={visible()}>{(field, index) => (
-        <text fg={theme().text.muted} wrapMode="none" truncate flexShrink={field === "model" || field === "directory" ? 1 : 0} minWidth={0}>
-          {separator(field, index())}
-          <Show when={field === "context"} fallback={
-            <span style={{ fg: field === "openviking" && connection() === "ok" ? theme().text.feedback.success.base : theme().text.muted }}>
-              {values[field]()}
-            </span>
-          }>
-            <span style={{ bg: barColor() }}>{" ".repeat(filled())}</span>
-            <span style={{ bg: theme().background.raised.base }}>{" ".repeat(barLength() - filled())}</span>
-            {" "}<span style={{ fg: barColor() }}>{values.context()}</span>
-          </Show>
-          {field === "openviking" && recall() ? ` · ${recall()} saved ${recall() === 1 ? "turn" : "turns"}` : ""}
-        </text>
-      )}</For>
+    <box paddingLeft={props.inset} marginBottom={props.gap} visible={visible().length > 0} flexShrink={0} width="100%"
+      onSizeChange={function () { setWidth(this.width) }}>
+      <text fg={theme().text.muted} wrapMode="none" truncate minWidth={0}>
+        <For each={visible()}>{({ field, text }, index) => (
+          <>
+            {footerSeparator(visible()[index() - 1]?.field, field)}
+            <Show when={field === "context"} fallback={
+              <>
+                <span style={{ fg: field === "openviking" && connection() === "ok" ? theme().text.feedback.success.base : theme().text.muted }}>
+                  {field === "openviking" ? values.openviking() : text}
+                </span>
+                {field === "openviking" && columns() >= 88 ? recallLabel() : ""}
+              </>
+            }>
+              <span style={{ bg: barColor() }}>{" ".repeat(filled())}</span>
+              <span style={{ bg: theme().background.raised.base }}>{" ".repeat(barLength() - filled())}</span>
+              {" "}<span style={{ fg: barColor() }}>{values.context()}</span>
+            </Show>
+          </>
+        )}</For>
+      </text>
     </box>
   )
 }

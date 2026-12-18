@@ -1,0 +1,137 @@
+diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/src/component/prompt/autocomplete.tsx
+index e9c8c718..5e208e5e 100644
+--- a/packages/tui/src/component/prompt/autocomplete.tsx
++++ b/packages/tui/src/component/prompt/autocomplete.tsx
+@@ -41,7 +41,7 @@ import type { FileSystemEntry } from "@opencode/client"
+ import { Skill } from "@opencode/schema/skill"
+ import { stringWidth } from "../../util/string-width"
+ import { parseFileLineRange, stripFileLineRange } from "../../prompt/parse"
+-import { moveSelection, reconcileSelectionWindow, revealSelectionOffset } from "../../ui/select-controller"
++import { moveSelection } from "../../ui/select-controller"
+ import { directoryAutocomplete, slashArgumentAutocomplete } from "../../prompt/directory-completion"
+ 
+ export type AutocompleteRef = {
+@@ -600,22 +600,22 @@ export function Autocomplete(props: {
+     if (next !== store.selected) setConfirming(undefined)
+     setStore("selected", next)
+     if (!scroll) return
+-    const offset = revealSelectionOffset(scroll.scrollTop, {
+-      count: options().length,
+-      limit: Math.min(height(), options().length),
+-      selected: next,
+-    })
++    const top = rowOffsets()[next] ?? 0
++    const bottom = rowOffsets()[next + 1] ?? top + 1
++    const offset = Math.min(top, Math.max(scroll.scrollTop, bottom - height()))
+     if (offset === scroll.scrollTop) return
+     scroll.scrollBy(offset - scroll.scrollTop)
+   }
+ 
+   function syncSelectionWindow() {
+     if (!scroll) return
+-    const selected = reconcileSelectionWindow(store.selected, {
+-      count: options().length,
+-      limit: Math.min(height(), options().length),
+-      offset: scroll.scrollTop,
+-    })
++    const offsets = rowOffsets()
++    const count = offsets.length - 1
++    if (!count) return
++    const top = scroll.scrollTop
++    const first = Math.min(count - 1, Math.max(0, offsets.findIndex((offset) => offset >= top)))
++    const last = Math.max(first, offsets.findLastIndex((offset) => offset <= top + height()) - 1)
++    const selected = Math.min(last, Math.max(first, store.selected))
+     if (selected === store.selected) return
+     setConfirming(undefined)
+     setStore("selected", selected)
+@@ -825,12 +825,28 @@ export function Autocomplete(props: {
+     })
+   })
+ 
+-  const height = createMemo(() => {
+-    const count = options().length || 1
+-    if (!store.visible) return Math.min(10, count)
++  const availableRows = createMemo(() => {
++    if (!store.visible) return 1
+     positionTick()
+-    return Math.min(10, count, Math.max(1, props.anchor().y))
++    return Math.max(1, Math.min(12, Math.floor(dimensions().height / 2), props.anchor().y))
++  })
++  const commandWidth = createMemo(() => {
++    if (store.visible !== "command" || position().width < 48) return undefined
++    const width = options().reduce((max, option) => Math.max(max, stringWidth(option.display)), 0)
++    return Math.min(width + 1, Math.floor(position().width * 0.4))
++  })
++  const itemHeight = (option: AutocompleteOption) => {
++    const width = commandWidth()
++    if (width === undefined || availableRows() < 6) return 1
++    const descriptionWidth = position().width - width - 8
++    return stringWidth(option.description?.replace(/\s+/g, " ").trim() ?? "") > descriptionWidth ? 2 : 1
++  }
++  const rowOffsets = createMemo(() => {
++    const offsets = [0]
++    for (const option of options()) offsets.push(offsets.at(-1)! + itemHeight(option))
++    return offsets
+   })
++  const height = () => Math.min(availableRows(), rowOffsets().at(-1) || 1)
+ 
+   let scroll: ScrollBoxRenderable | undefined
+   onCleanup(() => scroll?.verticalScrollBar.off("change", syncSelectionWindow))
+@@ -930,6 +946,8 @@ export function Autocomplete(props: {
+                 <box
+                   paddingLeft={1}
+                   paddingRight={1}
++                  height={itemHeight(option())}
++                  flexShrink={0}
+                   flexGrow={newDesigns() ? 1 : undefined}
+                   backgroundColor={
+                     confirmingAction()
+@@ -952,17 +970,20 @@ export function Autocomplete(props: {
+                           : theme.text.base
+                     }
+                     flexShrink={0}
++                    width={confirmingAction() ? undefined : commandWidth()}
+                     wrapMode="none"
+                   >
+                     {Locale.truncateMiddle(
+                       confirmingAction() ? (destructive()?.confirm ?? "") : option().display,
+-                      contentWidth(),
++                      confirmingAction() ? contentWidth() : commandWidth() ?? contentWidth(),
+                     )}
+                   </text>
+                   <Show when={!confirmingAction() && option().description}>
+                     <text
+                       fg={index === store.selected ? theme.text.action.primary.focused : theme.text.muted}
+-                      wrapMode="none"
++                      wrapMode={itemHeight(option()) === 2 ? "word" : "none"}
++                      maxHeight={itemHeight(option())}
++                      truncate={itemHeight(option()) === 1}
+                       flexShrink={1}
+                       minWidth={0}
+                     >
+diff --git a/packages/tui/test/prompt-autocomplete-mount.test.tsx b/packages/tui/test/prompt-autocomplete-mount.test.tsx
+index c3c8528f..0cb28b82 100644
+--- a/packages/tui/test/prompt-autocomplete-mount.test.tsx
++++ b/packages/tui/test/prompt-autocomplete-mount.test.tsx
+@@ -48,3 +48,21 @@ test("the hidden autocomplete popup mounts no option rows", async () => {
+   setup.mockInput.pressEnter()
+   await setup.waitForFrame((frame) => frame.includes("Themes"))
+ })
++
++test("autocomplete keeps its row budget and scrolls to later command matches", async () => {
++  await using setup = await createAppFixture({ width: 110, height: 42 })
++  await setup.ready
++  await setup.waitForFrame((frame) => frame.includes("commands"))
++  await setup.mockInput.typeText("/")
++  const count = (frame: string) => frame.split("\n").filter((line) => /^\s*[┃▏│ ]*\/[a-z]/.test(line)).length
++  await setup.waitForFrame((frame) => count(frame) >= 8)
++  expect(count(setup.captureCharFrame())).toBeLessThanOrEqual(12)
++  for (let index = 0; index < 20; index++) setup.mockInput.pressArrow("down")
++  await setup.flush()
++  expect(setup.captureCharFrame()).not.toContain("Switch agent")
++  setup.resize(55, 14)
++  await setup.flush()
++  expect(count(setup.captureCharFrame())).toBeLessThanOrEqual(7)
++  setup.mockInput.pressEscape()
++  await setup.waitForFrame((frame) => !frame.includes("Switch theme"))
++})

@@ -58,7 +58,8 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
       if (!logo) return
       banner ??= detach(owner, null, () => (
         <box flexShrink={0}>
-          <Welcome context={props.context} width={Math.max(20, dims().width - 2 * gutter(dims().width))} name={props.options.name} />
+          <Welcome context={props.context} width={Math.max(20, dims().width - 2 * gutter(dims().width))}
+            name={props.options.name} title={props.options.bannerTitle} />
         </box>
       ))
       for (const child of drawn(logo)) {

@@ -1,11 +1,18 @@
 import { expect, test } from "bun:test"
-import { readOptions } from "../src/config"
+import { fitFooter, readOptions } from "../src/config"
 
 test("legacy options still work and a structured footer can opt out", () => {
   expect(readOptions({ sessionStatus: true }).sessionStatus).toBe(true)
   expect(readOptions({ prompt: false, sessionStatus: true }).sessionStatus).toBe(false)
   expect(readOptions({ sessionStatus: true, footer: { enabled: false } }).sessionStatus).toBe(false)
   expect(readOptions({ statusLine: "echo ready" }).statusLine).toEqual({ command: "echo ready", padding: 0 })
+})
+
+test("the narrow footer keeps tokens and context in the configured order", () => {
+  const rows = fitFooter(["context", "model", "directory", "tokens", "openviking"], {
+    model: "A very long model name", directory: "a-long-directory", context: "      76%", tokens: "380k", openviking: "OV ✓",
+  }, 31)
+  expect(rows.map(({ field }) => field)).toEqual(["context", "tokens", "openviking"])
 })
 
 test("presets can be overridden and footer order is preserved", () => {
