@@ -6,7 +6,7 @@ import { getOwner, onCleanup, onMount } from "solid-js"
 import { gutter } from "./prompt"
 import { StatusLine } from "./statusline"
 import { type Detached, detach } from "./detach"
-import { debug, drawn, find, isTextarea, layoutValue, onBeforeRender, placeIn } from "./tree"
+import { drawn, find, isTextarea, layoutValue, onBeforeRender, placeIn } from "./tree"
 import type { ResolvedOptions } from "./config"
 import { Welcome } from "./welcome"
 
@@ -39,7 +39,7 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
     return siblings[siblings.indexOf(host) - 1]
   }
 
-  const syncUnsafe = () => {
+  const sync = () => {
     if (!self || self.isDestroyed) return
     const col = column()
     if (!col) return
@@ -81,13 +81,6 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
     }
   }
 
-  const sync = () => {
-    try {
-      syncUnsafe()
-    } catch (error) {
-      debug("sync failed", error)
-    }
-  }
 
   onMount(() => {
     // Restyle just before each frame is drawn (see onBeforeRender); nothing polls.

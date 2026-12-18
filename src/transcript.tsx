@@ -8,7 +8,7 @@ import { type Detached, detach } from "./detach"
 import { claudeSummary, formatClock, formatDuration, titlecase, turnOf, turnVerb, type TurnMessage } from "./format"
 import { adoptMarkdown, heldBack } from "./pacing"
 import { verbositySet } from "./theme"
-import { blankBar, debug, drawn, find, idOf, isMarkdown, onBeforeRender, placeBefore, placeIn, textOf } from "./tree"
+import { blankBar, drawn, find, idOf, isMarkdown, onBeforeRender, placeBefore, placeIn, textOf } from "./tree"
 
 type Context = Plugin.Context
 
@@ -376,19 +376,12 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     }
   }
 
-  const safeSync = () => {
-    try {
-      sync()
-    } catch (error) {
-      debug("transcript sync failed", error)
-    }
-  }
 
   onMount(() => {
     // Restyle just before every frame is drawn, so new rows never show unstyled,
     // even for a frame. Every change OpenCode makes draws a frame, so no polling.
     const host = anchor()
-    const stop = host && onBeforeRender(host, safeSync)
+    const stop = host && onBeforeRender(host, sync)
     // The first pass, before anything else redraws.
     context.renderer.requestRender()
     onCleanup(() => {

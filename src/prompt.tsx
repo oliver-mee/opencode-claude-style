@@ -230,7 +230,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     }))
   }
 
-  const syncUnsafe = () => {
+  const sync = () => {
     if (!row || row.isDestroyed || !row.parent) return
     const footer = row.parent
     const parts = promptParts(footer, ours)
@@ -426,13 +426,6 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     })
   }
 
-  const sync = () => {
-    try {
-      syncUnsafe()
-    } catch (error) {
-      debug("sync failed", error)
-    }
-  }
 
   onMount(() => {
     // Restyle just before each frame is drawn (see onBeforeRender), so changes

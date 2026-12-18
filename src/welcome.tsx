@@ -1,6 +1,5 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
-import { useTerminalDimensions } from "./dims"
 import { createMemo, createResource, For, Show } from "solid-js"
 import { Clawd } from "./clawd"
 import { locationOf } from "./data"
