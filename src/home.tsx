@@ -6,7 +6,7 @@ import { getOwner, onCleanup, onMount } from "solid-js"
 import { gutter } from "./prompt"
 import { StatusLine } from "./statusline"
 import { type Detached, detach } from "./detach"
-import { debug, drawn, find, isTextarea, layoutValue, placeIn } from "./tree"
+import { debug, drawn, find, isTextarea, layoutValue, onBeforeRender, placeIn } from "./tree"
 import type { ResolvedOptions } from "./config"
 import { Welcome } from "./welcome"
 
@@ -90,11 +90,11 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
   }
 
   onMount(() => {
-    const timer = setTimeout(sync, 0)
-    const poll = setInterval(sync, 250)
+    // Restyle just before each frame is drawn (see onBeforeRender); nothing polls.
+    const stop = self && onBeforeRender(self, sync)
+    props.context.renderer.requestRender()
     onCleanup(() => {
-      clearTimeout(timer)
-      clearInterval(poll)
+      stop?.()
       banner?.dispose()
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       restore?.()

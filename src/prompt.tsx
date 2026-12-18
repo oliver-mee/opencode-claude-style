@@ -435,12 +435,13 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   }
 
   onMount(() => {
-    const timer = setTimeout(sync, 0)
-    const poll = setInterval(sync, 150)
+    // Restyle just before each frame is drawn (see onBeforeRender), so changes
+    // OpenCode makes to the prompt never show unstyled and nothing polls.
+    const stop = row && onBeforeRender(row, sync)
+    context.renderer.requestRender()
     context.renderer.on("frame", fit)
     onCleanup(() => {
-      clearTimeout(timer)
-      clearInterval(poll)
+      stop?.()
       autocomplete.dispose()
       if (nativeSpinner && !nativeSpinner.isDestroyed) nativeSpinner.visible = true
       context.renderer.off("frame", fit)
