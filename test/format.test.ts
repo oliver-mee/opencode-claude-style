@@ -14,6 +14,9 @@ import {
   modeLabel,
   relativeTime,
   turnVerb,
+  finishedLines,
+  isStreaming,
+  streamingText,
   titlecase,
   truncateEnd,
   truncateStart,
@@ -158,6 +161,28 @@ describe("turnOf", () => {
       { id: "u2", type: "user", time: { created: 20 } },
     ]
     expect(turnOf(messages, u1)).toEqual({ start: 0, end: 9, failed: false, interrupted: false })
+  })
+})
+
+describe("pacing", () => {
+  test("shows a streaming reply up to its last finished line", () => {
+    expect(finishedLines("one\ntwo\nthr")).toBe("one\ntwo")
+    expect(finishedLines("partial")).toBe("")
+    expect(finishedLines("done  \n")).toBe("done")
+  })
+
+  test("recognises the reply streaming now", () => {
+    expect(isStreaming("Hello wor", "  Hello world")).toBe(true)
+    expect(isStreaming("   ", "anything")).toBe(false)
+    expect(isStreaming("Other", "Hello")).toBe(false)
+  })
+
+  test("streams only while the latest reply is writing text", () => {
+    const text = { type: "text", text: "Hi" }
+    expect(streamingText([{ type: "assistant", time: {}, content: [text] }])).toBe("Hi")
+    expect(streamingText([{ type: "assistant", time: { completed: 1 }, content: [text] }])).toBeUndefined()
+    expect(streamingText([{ type: "assistant", time: {}, content: [{ type: "tool" }] }])).toBeUndefined()
+    expect(streamingText([{ type: "user", time: {} }])).toBeUndefined()
   })
 })
 

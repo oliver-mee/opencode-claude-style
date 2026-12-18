@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import { parseThemeDocument, resolveThemeDocument } from "@opencode/theme/tui"
 import theme from "../themes/claude-code.json"
-import { activate, installTheme, SESSION_THEME, THEME } from "../src/theme"
+import { activate, installTheme, promptHints, SESSION_THEME, THEME, verbositySet } from "../src/theme"
 
 const hex = (color: { toInts(): number[] }) => {
   const [r, g, b, a] = color.toInts()
@@ -139,5 +139,39 @@ describe("installTheme", () => {
     writeFileSync(path.join(commented, "cli.json"), "{ // mine\n}")
     expect(activate(commented)).toBe(false)
     expect(readFileSync(path.join(commented, "cli.json"), "utf8")).toBe("{ // mine\n}")
+  })
+})
+
+describe("CLI settings", () => {
+  const dir = () => mkdtempSync(path.join(os.tmpdir(), "oc-claude-cli-"))
+  const withInline = (content: string | undefined, fn: () => void) => {
+    const before = process.env.OPENCODE_CLI_CONFIG_CONTENT
+    if (content === undefined) delete process.env.OPENCODE_CLI_CONFIG_CONTENT
+    else process.env.OPENCODE_CLI_CONFIG_CONTENT = content
+    try {
+      fn()
+    } finally {
+      if (before === undefined) delete process.env.OPENCODE_CLI_CONFIG_CONTENT
+      else process.env.OPENCODE_CLI_CONFIG_CONTENT = before
+    }
+  }
+
+  test("prompt hints are on unless set to false, and inline config wins", () => {
+    const empty = dir()
+    withInline(undefined, () => expect(promptHints(empty)).toBe(true))
+    const off = dir()
+    writeFileSync(path.join(off, "cli.json"), JSON.stringify({ prompt: { hints: false } }))
+    withInline(undefined, () => expect(promptHints(off)).toBe(false))
+    withInline(JSON.stringify({ prompt: { hints: true } }), () => expect(promptHints(off)).toBe(true))
+    withInline("not json", () => expect(promptHints(off)).toBe(false))
+  })
+
+  test("verbosity counts as set from either source", () => {
+    const empty = dir()
+    withInline(undefined, () => expect(verbositySet(empty)).toBe(false))
+    withInline(JSON.stringify({ session: { verbosity: "low" } }), () => expect(verbositySet(empty)).toBe(true))
+    const file = dir()
+    writeFileSync(path.join(file, "cli.json"), JSON.stringify({ session: { verbosity: "medium" } }))
+    withInline(undefined, () => expect(verbositySet(file)).toBe(true))
   })
 })

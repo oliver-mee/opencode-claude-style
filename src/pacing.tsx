@@ -4,10 +4,10 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { Renderable } from "@opentui/core"
 import { createEffect, createMemo, createRoot, untrack } from "solid-js"
+import { finishedLines, isStreaming, type PacingMessage, streamingText } from "./format"
 import { childrenOf, debug, interceptPrototypeSetter, isMarkdown } from "./tree"
 
-type Part = { type: string; text?: string }
-type Message = { type: string; time: { completed?: number }; content?: ReadonlyArray<Part> }
+type Message = PacingMessage
 
 /** Markdowns holding back a streaming reply, with the full text OpenCode gave each. */
 const held = new Map<Renderable, string>()
@@ -15,12 +15,6 @@ let live: (() => string | undefined) | undefined
 let unpatch: (() => void) | undefined
 let setContent: ((node: Renderable, value: string) => void) | undefined
 let stop: (() => void) | undefined
-
-/** Whether `value` is (the start of) the reply text streaming now. */
-function isStreaming(value: string, text: string) {
-  const start = value.trim()
-  return start.length > 0 && text.trimStart().startsWith(start)
-}
 
 /**
  * Pace replies the way Claude Code does: while a reply streams, it shows only up
@@ -84,8 +78,7 @@ export function adoptMarkdown(root: Renderable) {
       return set(value)
     }
     held.set(node, value)
-    const end = value.lastIndexOf("\n")
-    set(end === -1 ? "" : value.slice(0, end).trimEnd())
+    set(finishedLines(value))
   })
   if (!patched) return debug("pacing: markdown has no content setter")
   unpatch = patched.restore
@@ -100,12 +93,4 @@ export function adoptMarkdown(root: Renderable) {
 /** Whether a markdown is holding back all of its reply so far: nothing finished yet. */
 export function heldBack(node: Renderable) {
   return held.has(node) && (node as { content?: unknown }).content === ""
-}
-
-/** The text a reply is streaming right now, if it's writing text (rather than thinking or calling a tool). */
-function streamingText(messages: ReadonlyArray<Message>) {
-  const reply = messages.findLast((m) => m.type === "assistant")
-  if (!reply || reply.time.completed !== undefined) return
-  const latest = reply.content?.at(-1)
-  return latest?.type === "text" ? (latest.text ?? "") : undefined
 }

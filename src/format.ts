@@ -512,3 +512,40 @@ export function parseAnsi(line: string): AnsiSegment[] {
   push(clean.slice(at))
   return segments
 }
+
+/** A session message, as reply pacing reads it. */
+export type PacingMessage = { type: string; time: { completed?: number }; content?: ReadonlyArray<{ type: string; text?: string }> }
+
+/** Whether `value` is (the start of) the reply text streaming now. */
+export function isStreaming(value: string, text: string) {
+  const start = value.trim()
+  return start.length > 0 && text.trimStart().startsWith(start)
+}
+
+/** The text a reply is streaming right now, if it's writing text (rather than thinking or calling a tool). */
+export function streamingText(messages: ReadonlyArray<PacingMessage>) {
+  const reply = messages.findLast((m) => m.type === "assistant")
+  if (!reply || reply.time.completed !== undefined) return
+  const latest = reply.content?.at(-1)
+  return latest?.type === "text" ? (latest.text ?? "") : undefined
+}
+
+/** A streaming reply up to its last finished line, as Claude Code shows it. */
+export function finishedLines(value: string) {
+  const end = value.lastIndexOf("\n")
+  return end === -1 ? "" : value.slice(0, end).trimEnd()
+}
+
+/** How full the context is, by Oliver's status-line thresholds: green under 50%, amber, orange from 65%, red from 80%. */
+export function contextLevel(percent: number | undefined) {
+  const used = percent ?? 0
+  if (used < 50) return "low"
+  if (used < 65) return "medium"
+  if (used < 80) return "high"
+  return "full"
+}
+
+/** Cells of a `length`-cell context bar to fill for `percent`. */
+export function contextBarFill(percent: number | undefined, length: number) {
+  return Math.floor((length * Math.max(0, Math.min(100, percent ?? 0))) / 100)
+}

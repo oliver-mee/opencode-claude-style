@@ -4,7 +4,7 @@ import { useTerminalDimensions } from "./dims"
 import { basename } from "node:path"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { fitFooter, footerSeparator, type FooterField } from "./config"
-import { cacheShare, formatCount, formatUsd, subagentCost } from "./format"
+import { cacheShare, contextBarFill, contextLevel, formatCount, formatUsd, subagentCost } from "./format"
 import { locationOf, sessionUsage } from "./data"
 
 // Read-only subset of the OpenViking plugin's controls contract. Calls go to
@@ -100,13 +100,13 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
 
   const percent = () => usage()?.percent
   const barLength = () => columns() < 70 ? 5 : 10
-  const filled = () => Math.floor(barLength() * Math.max(0, Math.min(100, percent() ?? 0)) / 100)
+  const filled = () => contextBarFill(percent(), barLength())
   const barColor = () => {
-    const used = percent() ?? 0
     const feedback = theme().text.feedback
-    if (used < 50) return feedback.success.base
-    if (used < 65) return feedback.warning.base
-    if (used < 80) return theme().hue.interactive[200]
+    const level = contextLevel(percent())
+    if (level === "low") return feedback.success.base
+    if (level === "medium") return feedback.warning.base
+    if (level === "high") return theme().hue.interactive[200]
     return feedback.error.base
   }
 

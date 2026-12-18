@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { busyCounts, busyLabel, busyTab, cacheHitPercent, cacheShare, contextUsage, formatCount, subagentCost, usageLine } from "../src/format"
+import { contextBarFill, contextLevel, busyCounts, busyLabel, busyTab, cacheHitPercent, cacheShare, contextUsage, formatCount, subagentCost, usageLine } from "../src/format"
 import { type Credential, oauthFor, parseChatGPTUsage, parseClaudeUsage } from "../src/limits"
 
 describe("formatCount", () => {
@@ -202,5 +202,14 @@ describe("parseClaudeUsage", () => {
   test("reads when each window resets", () => {
     const body = { five_hour: { utilization: 48, resets_at: "2026-10-27T15:00:00Z" }, seven_day: { utilization: 6 } }
     expect(parseClaudeUsage(body)).toEqual({ fiveHour: 48, sevenDay: 6, fiveHourResets: Date.parse("2026-10-27T15:00:00Z") })
+  })
+})
+
+describe("context bar", () => {
+  test("levels and fill", () => {
+    expect([0, 49, 50, 64, 65, 79, 80, 120].map(contextLevel)).toEqual(["low", "low", "medium", "medium", "high", "high", "full", "full"])
+    expect(contextBarFill(55, 10)).toBe(5)
+    expect(contextBarFill(undefined, 10)).toBe(0)
+    expect(contextBarFill(150, 5)).toBe(5)
   })
 })

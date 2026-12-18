@@ -111,27 +111,29 @@ export function activate(dir = configDir()) {
   return true
 }
 
-/** Whether cli.json or OPENCODE_CLI_CONFIG_CONTENT sets the transcript's verbosity. */
-export function verbositySet(dir = configDir()) {
-  const pick = (config: unknown) => (config as { session?: { verbosity?: unknown } } | undefined)?.session?.verbosity
+/**
+ * An OpenCode CLI setting as it takes effect: from OPENCODE_CLI_CONFIG_CONTENT,
+ * which is merged over cli.json, else from cli.json. Undefined if neither sets it.
+ */
+export function readCliSetting(pick: (config: Record<string, unknown>) => unknown, dir = configDir()) {
+  const from = (config: unknown) => (config && typeof config === "object" ? pick(config as Record<string, unknown>) : undefined)
   const inline = process.env.OPENCODE_CLI_CONFIG_CONTENT
-  if (inline && pick(readInline(inline)) != null) return true
+  const fromInline = inline ? from(readInline(inline)) : undefined
+  if (fromInline != null) return fromInline
   const file = path.join(dir, "cli.json")
-  return pick(existsSync(file) ? readJson(file) : undefined) != null
+  return from(existsSync(file) ? readJson(file) : undefined) ?? undefined
 }
 
-/**
- * Whether OpenCode's `prompt.hints` setting (Settings → Input → Shortcut hints)
- * allows the shortcut hints under the prompt. OPENCODE_CLI_CONFIG_CONTENT is
- * merged over cli.json, so it wins.
- */
+const section = (config: Record<string, unknown>, key: string) => config[key] as Record<string, unknown> | undefined
+
+/** Whether cli.json or OPENCODE_CLI_CONFIG_CONTENT sets the transcript's verbosity. */
+export function verbositySet(dir = configDir()) {
+  return readCliSetting((config) => section(config, "session")?.verbosity, dir) !== undefined
+}
+
+/** Whether OpenCode's `prompt.hints` setting (Settings → Input → Shortcut hints) allows the hints under the prompt. */
 export function promptHints(dir = configDir()) {
-  const pick = (config: unknown) => (config as { prompt?: { hints?: unknown } } | undefined)?.prompt?.hints
-  const inline = process.env.OPENCODE_CLI_CONFIG_CONTENT
-  const fromInline = inline ? pick(readInline(inline)) : undefined
-  if (typeof fromInline === "boolean") return fromInline
-  const file = path.join(dir, "cli.json")
-  return pick(existsSync(file) ? readJson(file) : undefined) !== false
+  return readCliSetting((config) => section(config, "prompt")?.hints, dir) !== false
 }
 
 /** When cli.json last changed, to re-read settings only after an edit. */
