@@ -5,7 +5,7 @@ import { Yoga } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, getOwner, onCleanup, onMount, Show } from "solid-js"
 import { type Detached, detach } from "./detach"
-import { claudeSummary, formatClock, formatDuration, turnOf, turnVerb, type TurnMessage } from "./format"
+import { claudeSummary, formatClock, formatDuration, titlecase, turnOf, turnVerb, type TurnMessage } from "./format"
 import { adoptMarkdown, heldBack } from "./pacing"
 import { verbositySet } from "./theme"
 import { blankBar, debug, drawn, find, idOf, isMarkdown, onBeforeRender, placeBefore, placeIn, textOf } from "./tree"
@@ -144,10 +144,6 @@ type Row = { type: "user"; messageID: string } | { type: "text" | "footer" | "em
 type Decoration = Detached<unknown> & { used: boolean }
 
 /** "build" → "Build", as OpenCode titles agents in its footer. */
-function titlecase(text: string) {
-  return text.replace(/(^|[\s_-])(\w)/g, (_, sep: string, c: string) => sep + c.toUpperCase())
-}
-
 /**
  * Restyle OpenCode's session transcript like Claude Code's:
  *

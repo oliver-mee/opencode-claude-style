@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "./dims"
 import { createMemo, createResource, For, Show } from "solid-js"
 import { Clawd } from "./clawd"
-import { describeModel, relativeTime, safeUsername, truncateEnd, truncateStart, type ModelInfo } from "./format"
+import { describeModel, relativeTime, safeUsername, textWidth, truncateEnd, truncateStart, type ModelInfo } from "./format"
 
 type Context = Plugin.Context
 
@@ -48,20 +48,20 @@ export function Welcome(props: Options) {
 
 function Condensed(props: Omit<Options, "height"> & { version: string; model?: string; cwd: string }) {
   const theme = () => props.context.theme
-  const textWidth = () => Math.max(1, props.width - 11)
+  const columns = () => Math.max(1, props.width - 11)
   return (
     <box flexDirection="row" gap={2} width={props.width}>
       <Clawd />
       <box flexDirection="column" flexShrink={1}>
         <text wrapMode="none">
-          <span style={{ fg: theme().text.base, bold: true }}>{truncateEnd(props.title, Math.max(1, textWidth() - props.version.length - 2))}</span>
+          <span style={{ fg: theme().text.base, bold: true }}>{truncateEnd(props.title, Math.max(1, columns() - props.version.length - 2))}</span>
           <span style={{ fg: theme().text.muted }}> v{props.version}</span>
         </text>
         <text fg={theme().text.muted} wrapMode="none">
-          {truncateEnd(props.model ?? "", textWidth())}
+          {truncateEnd(props.model ?? "", columns())}
         </text>
         <text fg={theme().text.muted} wrapMode="none">
-          {truncateStart(props.cwd, textWidth())}
+          {truncateStart(props.cwd, columns())}
         </text>
       </box>
     </box>
@@ -84,7 +84,7 @@ function Banner(
   // ╭─── OpenClaude v1.2.3 ─────────────╮
   const title = () => truncateEnd(props.title, Math.max(1, props.width - 7 - titleVersion().length))
   const titleVersion = () => ` v${props.version}`
-  const fill = () => Math.max(0, props.width - 5 - title().length - titleVersion().length - 2)
+  const fill = () => Math.max(0, props.width - 5 - textWidth(title()) - textWidth(titleVersion()) - 2)
 
   const [recent] = createResource(async () => {
     const location = props.context.location ?? props.context.data.location.default()

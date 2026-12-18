@@ -97,6 +97,14 @@ function sameAgent(a: Agent | undefined, b: Agent | undefined) {
     a.limit?.text === b.limit?.text && (a.limit?.color.equals(b.limit!.color) ?? !b.limit)
 }
 
+/** Whether two of OpenCode's placeholders are the same one, allowing for truncation ("…") to the width. */
+function samePlaceholder(a: string, b: string | undefined) {
+  if (b === undefined) return false
+  const x = a.replace(/…$/, "")
+  const y = b.replace(/…$/, "")
+  return x.startsWith(y) || y.startsWith(x)
+}
+
 /** OpenCode's limit warning in the prompt's agent row (`limitLabel` in its usage component). */
 const LIMIT_TEXT = /^(Limit reached|\$[\d.,]+[kKmM]? left)$/
 
@@ -394,14 +402,17 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   function placeholder(textarea: Renderable) {
     let turn = -1
     let last: string | undefined
-    const fit = (text: string) => truncateEnd(text, Math.max(1, dims().width - 2 * gutter(dims().width) - 4))
+    // The input's own width: with the sidebar open it's much narrower than the terminal.
+    const fit = (text: string) =>
+      truncateEnd(text, Math.max(1, (textarea.width || dims().width - 2 * gutter(dims().width) - 4) - 1))
     const restore = interceptSetter<unknown>(textarea, "placeholder", (value, set) => {
       theirs = value
       const shell = props.input.mode === "shell" || (typeof value === "string" && value.startsWith("Run a command"))
       shown = shell ? undefined : suggested()
       if (shown) return set(fit(shown))
       if (typeof value !== "string" || !value) return set(value)
-      if (value !== last) turn++
+      // OpenCode re-truncates the same placeholder to the width on resize; only a new one moves on.
+      if (!samePlaceholder(value, last)) turn++
       last = value
       const list = shell ? placeholders.shell : placeholders.normal
       const example = list[turn % list.length]

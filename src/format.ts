@@ -32,16 +32,41 @@ export function abbreviateHome(dir: string) {
   return dir
 }
 
-export function truncateEnd(text: string, max: number) {
-  if (max <= 0) return ""
-  if (text.length <= max) return text
-  return text.slice(0, Math.max(0, max - 1)) + "…"
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+
+/** An agent name as OpenCode titles it in a reply's footer (its `Locale.titlecase`): `code.review` → `Code.Review`. */
+export function titlecase(text: string) {
+  return text.replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
+/** Columns `text` takes in a terminal: CJK and most emoji take two. */
+export function textWidth(text: string) {
+  return Bun.stringWidth(text)
+}
+
+/** `text` cut to at most `max` columns, ending in "…" when cut. Never splits a character. */
+export function truncateEnd(text: string, max: number) {
+  if (max <= 0) return ""
+  if (textWidth(text) <= max) return text
+  let out = ""
+  for (const { segment } of graphemes.segment(text)) {
+    if (textWidth(out + segment) > max - 1) break
+    out += segment
+  }
+  return out + "…"
+}
+
+/** `text` cut to at most `max` columns from the start, beginning with "…" when cut. */
 export function truncateStart(text: string, max: number) {
   if (max <= 0) return ""
-  if (text.length <= max) return text
-  return "…" + text.slice(text.length - max + 1)
+  if (textWidth(text) <= max) return text
+  const parts = [...graphemes.segment(text)].map((part) => part.segment)
+  let out = ""
+  for (let index = parts.length - 1; index >= 0; index--) {
+    if (textWidth(parts[index] + out) > max - 1) break
+    out = parts[index] + out
+  }
+  return "…" + out
 }
 
 export function relativeTime(ms: number | undefined, now = Date.now()) {

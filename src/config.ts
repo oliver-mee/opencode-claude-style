@@ -1,3 +1,4 @@
+import { truncateEnd } from "./format"
 const footerFields = ["model", "effort", "directory", "tokens", "context", "cache", "cost", "openviking"] as const
 export type FooterField = typeof footerFields[number]
 
@@ -17,12 +18,7 @@ export function fitFooter(fields: readonly FooterField[], values: Partial<Record
     if (!value || !visible.includes(field)) continue
     const target = Math.max(8, Bun.stringWidth(value) - Math.max(0, width() - columns))
     if (Bun.stringWidth(value) <= target) continue
-    let shortened = ""
-    for (const char of value) {
-      if (Bun.stringWidth(shortened + char) >= target) break
-      shortened += char
-    }
-    values[field] = shortened + "…"
+    values[field] = truncateEnd(value, target)
   }
   for (const field of ["cache", "cost", "directory", "effort", "model", "openviking", "tokens", "context"] as const) {
     if (width() <= columns || visible.length <= 1) break

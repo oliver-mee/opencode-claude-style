@@ -17,6 +17,7 @@ import {
   modeLabel,
   relativeTime,
   turnVerb,
+  titlecase,
   truncateEnd,
   truncateStart,
   turnOf,
@@ -60,6 +61,20 @@ describe("text helpers", () => {
     expect(truncateEnd("hello", 10)).toBe("hello")
     expect(truncateEnd("hello world", 6)).toBe("hello…")
     expect(truncateEnd("hello", 0)).toBe("")
+  })
+
+  test("titlecase matches OpenCode's reply footer", () => {
+    expect(titlecase("build")).toBe("Build")
+    expect(titlecase("my_agent")).toBe("My_agent")
+    expect(titlecase("code.review")).toBe("Code.Review")
+    expect(titlecase("deep-research")).toBe("Deep-Research")
+  })
+
+  test("truncation counts columns and never splits a character", () => {
+    expect(truncateEnd("日本語のテキスト", 7)).toBe("日本語…")
+    expect(truncateEnd("ab😀cd", 4)).toBe("ab…")
+    expect(truncateStart("/p/日本語", 6)).toBe("…本語")
+    expect(truncateEnd("👍🏽👍🏽", 3)).toBe("👍🏽…")
   })
 
   test("truncateStart keeps the tail of a path", () => {
