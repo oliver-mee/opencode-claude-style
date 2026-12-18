@@ -8,18 +8,19 @@ import {
   busyCounts,
   busyLabel,
   busyTab,
-  contextUsage,
+  cacheShare,
   contextWarning,
   formatCount,
   formatReset,
+  formatUsd,
   lastTurn,
   type Limits,
-  type ModelInfo,
+  subagentCost,
   usageBar,
   usageLine,
 } from "./format"
 import { type Credential, fetchLimits, hasLimits } from "./limits"
-import { turnMessages } from "./data"
+import { sessionUsage, turnMessages } from "./data"
 import { claude } from "./palette"
 import { debug } from "./tree"
 import { cliConfigStamp, promptHints } from "./theme"
@@ -33,8 +34,6 @@ const AFTER_TURN = 30_000
 const cache = new Map<string, { limits?: Limits; at: number }>()
 const pending = new Set<string>()
 const [version, setVersion] = createSignal(0)
-
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
 
 export const LIMITS_COMMAND = "claude.usage.limits"
 
@@ -64,15 +63,6 @@ function requestLimits(context: Context, providerID: string, maxAge: number) {
       pending.delete(providerID)
       setVersion((v) => v + 1)
     })
-}
-
-/** A session's usage: its tokens, how full the context is (of how big a window), and the provider. */
-export function sessionUsage(context: Context, sessionID: string | undefined) {
-  const session = sessionID ? context.data.session.get(sessionID) : undefined
-  if (!sessionID || !session) return
-  const models = (context.data.location.model.list(session.location) ?? []) as ReadonlyArray<ModelInfo>
-  const usage = contextUsage(context.data.session.message.list(sessionID), models, session.revert?.messageID)
-  return usage && { ...usage, location: session.location }
 }
 
 /** OpenCode's `prompt.hints` setting, re-read whenever cli.json changes. Shared by the footer and mode line. */
@@ -231,13 +221,13 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
     const cost = context.data.session.cost(id)
     const session = context.data.session.get(id)
     // Spend in subagents below this session, as OpenCode's footer shows it.
-    const subagentCost = session && !session.parentID ? Math.max(0, cost - (session.cost ?? 0)) : 0
+    const sub = subagentCost(cost, session)
     const input = {
       tokens: u.tokens,
       percent: u.percent,
-      cache: u.cacheHitPercent !== undefined && !u.coldStart ? u.cacheHitPercent : undefined,
-      cost: cost > 0 ? usd.format(cost) : undefined,
-      subagentCost: subagentCost > 0 ? usd.format(subagentCost) : undefined,
+      cache: cacheShare(u),
+      cost: cost > 0 ? formatUsd(cost) : undefined,
+      subagentCost: sub > 0 ? formatUsd(sub) : undefined,
       limits: cache.get(u.providerID)?.limits,
     }
     const withHints = usageLine(input, room - hintText.length - 2)
@@ -400,7 +390,7 @@ function LimitsDialog(props: { context: Context; sessionID?: string }) {
               <span style={{ fg: theme().text.base }}>
                 {`  ${formatCount(u().tokens)} tokens`}
                 {u().percent !== undefined ? ` · ${u().percent}% of the context window` : ""}
-                {cost() > 0 ? ` · ${usd.format(cost())}` : ""}
+                {cost() > 0 ? ` · ${formatUsd(cost())}` : ""}
               </span>
               {"\n\n"}
               <Show

@@ -4,8 +4,8 @@ import { useTerminalDimensions } from "./dims"
 import { basename } from "node:path"
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { fitFooter, footerSeparator, type FooterField } from "./config"
-import { formatCount } from "./format"
-import { sessionUsage } from "./usage"
+import { cacheShare, formatCount, formatUsd, subagentCost } from "./format"
+import { locationOf, sessionUsage } from "./data"
 
 // Read-only subset of the OpenViking plugin's controls contract. Calls go to
 // the connected OpenCode server and use that location's OpenViking settings.
@@ -23,8 +23,6 @@ const controls = {
 
 type Connection = "ok" | "error" | "disabled"
 
-const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
-
 export function SessionStatus(props: { context: Plugin.Context; sessionID: Accessor<string | undefined>; fields: readonly FooterField[]; gap: number; inset: number }) {
   const { context } = props
   const theme = () => context.theme
@@ -35,7 +33,7 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
     const id = props.sessionID()
     return id ? context.data.session.get(id) : undefined
   }
-  const location = () => session()?.location ?? context.location ?? context.data.location.default()
+  const location = () => locationOf(context, props.sessionID())
   // Effects that call the OpenViking plugin depend on the directory, not the location
   // object, which can change identity on every session update.
   const directory = createMemo(() => location().directory)
@@ -119,17 +117,15 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
     tokens: () => usage() ? formatCount(usage()!.tokens) : undefined,
     context: () => percent() === undefined ? undefined : `${percent()}%`,
     cache: () => {
-      const u = usage()
-      return u?.cacheHitPercent !== undefined && !u.coldStart ? `${u.cacheHitPercent}% cache` : undefined
+      const share = cacheShare(usage())
+      return share === undefined ? undefined : `${share}% cache`
     },
     cost: () => {
       const id = props.sessionID()
       const total = id ? context.data.session.cost(id) : 0
       if (!(total > 0)) return undefined
-      // Spend in subagents below a top-level session, as OpenCode's footer shows it.
-      const own = session()?.parentID ? total : (session()?.cost ?? total)
-      const sub = Math.max(0, total - own)
-      return sub > 0 ? `${usd.format(total)} (${usd.format(sub)} sub)` : usd.format(total)
+      const sub = subagentCost(total, session())
+      return sub > 0 ? `${formatUsd(total)} (${formatUsd(sub)} sub)` : formatUsd(total)
     },
     openviking: () => connection() === "ok" ? "OV ✓" : connection() === "error" ? "OV unavailable"
       : connection() === "disabled" ? "OV off" : recall() ? "OV" : undefined,

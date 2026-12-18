@@ -48,7 +48,7 @@ export function readOptions(raw: unknown) {
   const gutter = integer(layout.gutter, density === "compact" ? 0 : 2, 8)
   const fields = Array.isArray(footer.fields)
     ? [...new Set(footer.fields.filter((field): field is FooterField => footerFields.includes(field)))]
-    : [...footerFields]
+    : footerFields.filter((field) => field !== "cost")
   const promptEnabled = flag(prompt.enabled, flag(opts.prompt, preset.prompt))
   const statusLine = typeof opts.statusLine === "string" ? { command: opts.statusLine } : object(opts.statusLine)
   const cursor = prompt.cursorColor

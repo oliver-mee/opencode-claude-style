@@ -29,3 +29,8 @@ test("presets can be overridden and footer order is preserved", () => {
   expect(options.promptStyle).toEqual({ marker: ">", border: "none", cursorColor: "#8272cc" })
   expect(options.footerFields).toEqual(["tokens", "model"])
 })
+
+test("cost is opt-in in the session status line", () => {
+  expect(readOptions({}).footerFields).not.toContain("cost")
+  expect(readOptions({ footer: { fields: ["model", "cost"] } }).footerFields).toEqual(["model", "cost"])
+})

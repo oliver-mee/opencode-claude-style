@@ -78,7 +78,7 @@ Put the overrides in the plugin's `options` in `~/.config/opencode/cli.json`:
         "preset": "claude",
         "layout": { "density": "compact", "gutter": 0, "footerGap": 0 },
         "prompt": { "marker": "❯", "border": "rules", "cursorColor": "accent" },
-        "footer": { "enabled": true, "fields": ["model", "effort", "directory", "tokens", "context", "cache", "cost", "openviking"] }
+        "footer": { "enabled": true, "fields": ["model", "effort", "directory", "tokens", "context", "cache", "openviking"] }
       }
     },
     "-opencode.prompt.footer"
@@ -89,7 +89,7 @@ Put the overrides in the plugin's `options` in `~/.config/opencode/cli.json`:
 - `preset`: `claude` is the default. `minimal` keeps the prompt and native status line but leaves the welcome screen, spinner, and transcript styling alone.
 - `layout.density`: `compact` removes the built-in session gutter and bottom row; `comfortable` keeps a two-column gutter and one bottom row. Set `gutter` explicitly for 0–8 columns or `footerGap` for 0–2 blank rows between the footer lines.
 - `prompt`: set `enabled: false` (or use the existing `prompt: false`) to keep the original composer. `marker` is a single printable character, `border` is `rules` or `none`, and `cursorColor` is `accent`, `terminal` (leave OpenCode's cursor colour alone), or a `#rrggbb` colour.
-- `footer.fields`: choose the fields and their order. `cache` is the prompt-cache hit rate and `cost` the session's spend with its subagents' share, both as OpenCode's own footer shows them; they're dropped first when the row is narrow. Removing `openviking` also turns off the footer's OpenViking calls. `footer.enabled` supersedes `sessionStatus` when both are set. The existing `statusLine` command remains usable when the native footer is off.
+- `footer.fields`: choose the fields and their order. `cache` is the prompt-cache hit rate and `cost` (not shown unless listed) the session's spend with its subagents' share, both as OpenCode's own footer shows them; they're dropped first when the row is narrow. Removing `openviking` also turns off the footer's OpenViking calls. `footer.enabled` supersedes `sessionStatus` when both are set. The existing `statusLine` command remains usable when the native footer is off.
 
 The selected OpenCode theme still controls colours. Layout defaults and option
 parsing are kept in [`src/config.ts`](src/config.ts); presets can be updated there

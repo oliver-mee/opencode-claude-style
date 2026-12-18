@@ -28,7 +28,7 @@ import {
   turnProgress,
   turnVerb,
 } from "./format"
-import { turnMessages } from "./data"
+import { findAgent, turnMessages } from "./data"
 import { claude, spinnerFrames, spinnerVerbs, tips } from "./palette"
 import { ACCEPT_COMMAND, dismissSuggestion, suggestion } from "./suggest"
 import type { ResolvedOptions } from "./config"
@@ -250,10 +250,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     const name = textOf(label)
     const color = (label as { fg?: RGBA } | undefined)?.fg
     // In a narrow terminal OpenCode drops the agent from the row; keep the last one.
-    const here = context.location ?? context.data.location.default()
-    const known = (context.data.location.agent.list(here) ?? []).some(
-      (a) => a.id.toLowerCase() === name?.toLowerCase() || a.name.toLowerCase() === name?.toLowerCase(),
-    )
+    const known = !!findAgent(context, name)
     const read = !!(label && name && color && known)
     if (read) {
       // OpenCode renders its live auto-accept indicator just after the agent label.
@@ -483,8 +480,7 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean; busy
   const color = () => {
     if (props.shell) return theme().text.action.primary.selected
     const name = props.agent?.name.toLowerCase()
-    const location = props.context.location ?? props.context.data.location.default()
-    const info = props.context.data.location.agent.list(location)?.find((a) => a.id === name || a.name.toLowerCase() === name)
+    const info = findAgent(props.context, name)
     // Claude Code's colors for the two built-in modes, unless you've picked one.
     // Every theme has these base hues, though the types only list the semantic ones.
     const hue = theme().hue as unknown as Record<string, Record<number, RGBA> | undefined>

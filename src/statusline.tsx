@@ -3,7 +3,8 @@ import { type ChildProcess, spawn } from "node:child_process"
 import type { Plugin } from "@opencode/plugin/tui"
 import { TextAttributes } from "@opentui/core"
 import { createEffect, createSignal, For, onCleanup, onMount } from "solid-js"
-import { type AnsiSegment, contextUsage, type ModelInfo, parseAnsi } from "./format"
+import { type AnsiSegment, type ModelInfo, parseAnsi } from "./format"
+import { locationOf, sessionUsage } from "./data"
 import { debug } from "./tree"
 
 type Context = Plugin.Context
@@ -20,11 +21,11 @@ const MAX_LINES = 5
 /** What the command gets on stdin, modeled on Claude Code's status-line input. */
 function input(context: Context, sessionID: string | undefined) {
   const session = sessionID ? context.data.session.get(sessionID) : undefined
-  const location = session?.location ?? context.location ?? context.data.location.default()
+  const location = locationOf(context, sessionID)
   const selected = context.ui.model.current()
   const models = (context.data.location.model.list(location) ?? []) as ReadonlyArray<ModelInfo>
   const model = selected && models.find((m) => m.providerID === selected.providerID && m.id === selected.modelID)
-  const usage = sessionID ? contextUsage(context.data.session.message.list(sessionID), models, session?.revert?.messageID) : undefined
+  const usage = sessionUsage(context, sessionID)
   return {
     session_id: sessionID ?? null,
     session_name: session?.title ?? null,

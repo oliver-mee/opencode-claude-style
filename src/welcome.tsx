@@ -3,6 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "./dims"
 import { createMemo, createResource, For, Show } from "solid-js"
 import { Clawd } from "./clawd"
+import { locationOf } from "./data"
 import { describeModel, relativeTime, safeUsername, textWidth, truncateEnd, truncateStart, type ModelInfo } from "./format"
 
 type Context = Plugin.Context
@@ -25,7 +26,7 @@ type Options = {
 
 export function Welcome(props: Options) {
   const context = props.context
-  const location = () => context.location ?? context.data.location.default()
+  const location = () => locationOf(context)
   const version = () => context.app.version
   const model = createMemo(() =>
     describeModel(
@@ -87,7 +88,7 @@ function Banner(
   const fill = () => Math.max(0, props.width - 5 - textWidth(title()) - textWidth(titleVersion()) - 2)
 
   const [recent] = createResource(async () => {
-    const location = props.context.location ?? props.context.data.location.default()
+    const location = locationOf(props.context)
     const res = await props.context.client.session
       .list({ limit: 3, order: "desc", parentID: null, directory: location.directory })
       .catch(() => undefined)

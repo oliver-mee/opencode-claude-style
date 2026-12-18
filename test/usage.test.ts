@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { busyCounts, busyLabel, busyTab, cacheHitPercent, contextUsage, formatCount, usageLine } from "../src/format"
+import { busyCounts, busyLabel, busyTab, cacheHitPercent, cacheShare, contextUsage, formatCount, subagentCost, usageLine } from "../src/format"
 import { type Credential, oauthFor, parseChatGPTUsage, parseClaudeUsage } from "../src/limits"
 
 describe("formatCount", () => {
@@ -59,6 +59,22 @@ describe("cacheHitPercent", () => {
     expect(cacheHitPercent({ input: 1, cache: { read: 999, write: 0 } })).toBe(99.9)
     expect(cacheHitPercent({ input: 0, cache: { read: 10, write: 0 } })).toBe(100)
     expect(cacheHitPercent({ input: 0, cache: { read: 0, write: 0 } })).toBeUndefined()
+  })
+})
+
+describe("subagentCost and cacheShare", () => {
+  test("subagent spend is the total less the session's own, and none for a subagent", () => {
+    expect(subagentCost(1.5, { cost: 1 })).toBe(0.5)
+    expect(subagentCost(1.5, {})).toBe(1.5)
+    expect(subagentCost(1.5, { parentID: "root", cost: 0.2 })).toBe(0)
+    expect(subagentCost(1, { cost: 2 })).toBe(0)
+    expect(subagentCost(1, undefined)).toBe(0)
+  })
+
+  test("no cache share on a cold start", () => {
+    expect(cacheShare({ cacheHitPercent: 84, coldStart: false })).toBe(84)
+    expect(cacheShare({ cacheHitPercent: 0, coldStart: true })).toBeUndefined()
+    expect(cacheShare(undefined)).toBeUndefined()
   })
 })
 

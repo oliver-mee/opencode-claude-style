@@ -250,6 +250,27 @@ export function contextUsage(messages: ReadonlyArray<UsageMessage>, models: Read
   }
 }
 
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
+
+/** "$0.12". */
+export function formatUsd(amount: number) {
+  return usd.format(amount)
+}
+
+/**
+ * What a session's subagents spent: its total less its own spend, as OpenCode's
+ * footer works it out. A subagent's own session reports none.
+ */
+export function subagentCost(total: number, session: { parentID?: string | null; cost?: number } | undefined) {
+  if (!session || session.parentID) return 0
+  return Math.max(0, total - (session.cost ?? 0))
+}
+
+/** The prompt-cache hit rate to show, as OpenCode's footer shows it: none on a cold start. */
+export function cacheShare(usage: { cacheHitPercent?: number; coldStart?: boolean } | undefined) {
+  return usage?.cacheHitPercent !== undefined && !usage.coldStart ? usage.cacheHitPercent : undefined
+}
+
 /**
  * The share of a step's prompt read from cache, as OpenCode works it out
  * (`@opencode/util/session-turn`): one decimal between 99 and 100 so a near-full
