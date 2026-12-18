@@ -1,5 +1,61 @@
+diff --git a/packages/desktop/vendor/libmimalloc-sys/Cargo.toml.orig b/packages/desktop/vendor/libmimalloc-sys/Cargo.toml.orig
+deleted file mode 100644
+index 5e97b9be..00000000
+--- a/packages/desktop/vendor/libmimalloc-sys/Cargo.toml.orig
++++ /dev/null
+@@ -1,50 +0,0 @@
+-[package]
+-name = "libmimalloc-sys"
+-version = "0.1.49"
+-authors = ["Octavian Oncescu <octavonce@gmail.com>"]
+-edition = "2018"
+-repository = "https://github.com/purpleprotocol/mimalloc_rust/tree/master/libmimalloc-sys"
+-keywords = ["allocator", "encrypted-heap", "performance"]
+-categories = ["memory-management", "api-bindings"]
+-description = "Sys crate wrapping the mimalloc allocator"
+-license = "MIT"
+-links = "mimalloc"
+-exclude = [
+-    "/c_src/mimalloc/v2/bin",
+-    "/c_src/mimalloc/v2/cmake",
+-    "/c_src/mimalloc/v2/doc",
+-    "/c_src/mimalloc/v2/docs",
+-    "/c_src/mimalloc/v2/ide",
+-    "/c_src/mimalloc/v2/test",
+-    "/c_src/mimalloc/v3/bin",
+-    "/c_src/mimalloc/v3/cmake",
+-    "/c_src/mimalloc/v3/doc",
+-    "/c_src/mimalloc/v3/docs",
+-    "/c_src/mimalloc/v3/ide",
+-    "/c_src/mimalloc/v3/test",
+-]
+-
+-[dependencies]
+-cty = { version = "0.2", optional = true }
+-
+-[dev-dependencies]
+-libc = "0.2"
+-
+-[build-dependencies]
+-cc = "1.2"
+-
+-[features]
+-secure = []
+-debug = []
+-debug_in_debug = []
+-override = []
+-extended = ["cty"]
+-arena = []
+-local_dynamic_tls = []
+-win_direct_tls = []
+-no_thp = []
+-v2 = []
+-
+-# Show `extended` on docs.rs since it's the full API surface.
+-[package.metadata.docs.rs]
+-features = ["extended"]
 diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/src/component/prompt/autocomplete.tsx
-index e9c8c718..5e208e5e 100644
+index 02e7e228..f4c8e0cf 100644
 --- a/packages/tui/src/component/prompt/autocomplete.tsx
 +++ b/packages/tui/src/component/prompt/autocomplete.tsx
 @@ -41,7 +41,7 @@ import type { FileSystemEntry } from "@opencode/client"
@@ -9,9 +65,9 @@ index e9c8c718..5e208e5e 100644
 -import { moveSelection, reconcileSelectionWindow, revealSelectionOffset } from "../../ui/select-controller"
 +import { moveSelection } from "../../ui/select-controller"
  import { directoryAutocomplete, slashArgumentAutocomplete } from "../../prompt/directory-completion"
- 
- export type AutocompleteRef = {
-@@ -600,22 +600,22 @@ export function Autocomplete(props: {
+ import {
+   joinServerPath,
+@@ -749,22 +749,22 @@ export function Autocomplete(props: {
      if (next !== store.selected) setConfirming(undefined)
      setStore("selected", next)
      if (!scroll) return
@@ -44,7 +100,7 @@ index e9c8c718..5e208e5e 100644
      if (selected === store.selected) return
      setConfirming(undefined)
      setStore("selected", selected)
-@@ -825,12 +825,28 @@ export function Autocomplete(props: {
+@@ -979,12 +979,28 @@ export function Autocomplete(props: {
      })
    })
  
@@ -77,7 +133,7 @@ index e9c8c718..5e208e5e 100644
  
    let scroll: ScrollBoxRenderable | undefined
    onCleanup(() => scroll?.verticalScrollBar.off("change", syncSelectionWindow))
-@@ -930,6 +946,8 @@ export function Autocomplete(props: {
+@@ -1084,6 +1100,8 @@ export function Autocomplete(props: {
                  <box
                    paddingLeft={1}
                    paddingRight={1}
@@ -86,7 +142,7 @@ index e9c8c718..5e208e5e 100644
                    flexGrow={newDesigns() ? 1 : undefined}
                    backgroundColor={
                      confirmingAction()
-@@ -952,17 +970,20 @@ export function Autocomplete(props: {
+@@ -1106,17 +1124,20 @@ export function Autocomplete(props: {
                            : theme.text.base
                      }
                      flexShrink={0}
@@ -110,12 +166,12 @@ index e9c8c718..5e208e5e 100644
                        minWidth={0}
                      >
 diff --git a/packages/tui/test/prompt-autocomplete-mount.test.tsx b/packages/tui/test/prompt-autocomplete-mount.test.tsx
-index c3c8528f..0cb28b82 100644
+index 652f0a8f..5022f3d1 100644
 --- a/packages/tui/test/prompt-autocomplete-mount.test.tsx
 +++ b/packages/tui/test/prompt-autocomplete-mount.test.tsx
-@@ -48,3 +48,21 @@ test("the hidden autocomplete popup mounts no option rows", async () => {
+@@ -70,3 +70,21 @@ test("slash autocomplete lists a command once and shows the alias the search nam
    setup.mockInput.pressEnter()
-   await setup.waitForFrame((frame) => frame.includes("Themes"))
+   await setup.waitForFrame((frame) => frame.includes("Sessions"))
  })
 +
 +test("autocomplete keeps its row budget and scrolls to later command matches", async () => {

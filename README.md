@@ -99,14 +99,14 @@ without changing the widget lookup and rendering code.
 
 The plugin restyles the stock OpenCode autocomplete menu without replacing its
 keyboard or mouse handling.
-Stock OpenCode v2.4.5 still shows at most ten rows at
-once. The optional [v2.4.5 viewport patch](patches/opencode-v2.4.5-autocomplete-viewport.patch)
+Stock OpenCode v2.6.3 still shows at most ten rows at
+once. The optional [v2.6.3 viewport patch](patches/opencode-v2.6.3-autocomplete-viewport.patch)
 gives long command descriptions a second row and uses up to 12 terminal rows or
 half the terminal height, whichever is smaller. All matches remain scrollable.
 Apply it in a separate OpenCode source checkout:
 
 ```sh
-git apply /path/to/opencode-claude-style/patches/opencode-v2.4.5-autocomplete-viewport.patch
+git apply /path/to/opencode-claude-style/patches/opencode-v2.6.3-autocomplete-viewport.patch
 bun run dev:live /path/to/project
 ```
 
