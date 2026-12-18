@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin/tui"
 import type { SlotMap } from "@opencode/plugin/tui/context"
 import { TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "./dims"
-import { type Accessor, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import {
   busyCounts,
   busyLabel,
@@ -235,20 +235,23 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
     return { usage: usageLine(input, room), hints: false, warning }
   })
 
-  const refresh = () => {
-    const providerID = usage()?.providerID
+  // When the session's latest turn ended; a memo, so streaming doesn't re-arm the timer.
+  const turnEnded = createMemo(() => {
     const id = props.input.sessionID
-    if (!id || !providerID) return
-    // Every 5 minutes, or 30 seconds after a turn that ended since the last fetch.
-    const at = cache.get(providerID)?.at ?? 0
-    const ended = lastTurn(turnMessages(context, id))?.end ?? 0
-    requestLimits(context, providerID, ended > at ? AFTER_TURN : REFRESH)
-  }
+    return id ? (lastTurn(turnMessages(context, id))?.end ?? 0) : 0
+  })
 
-  onMount(() => {
-    refresh()
-    const timer = setInterval(refresh, 1000)
-    onCleanup(() => clearInterval(timer))
+  // Fetch the limits when the session opens, 30 seconds or more after a turn that
+  // ended since the last fetch, and every 5 minutes: one timer, set for when the
+  // next fetch is due, and set again once it lands (version changes).
+  createEffect(() => {
+    version()
+    const providerID = usage()?.providerID
+    if (!props.input.sessionID || !providerID || !hasLimits(providerID)) return
+    const at = cache.get(providerID)?.at ?? 0
+    const maxAge = turnEnded() > at ? AFTER_TURN : REFRESH
+    const timer = setTimeout(() => requestLimits(context, providerID, maxAge), Math.max(0, at + maxAge - Date.now()))
+    onCleanup(() => clearTimeout(timer))
   })
 
   return (
