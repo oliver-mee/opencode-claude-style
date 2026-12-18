@@ -155,7 +155,7 @@ Pass options with the object form of a `plugins` entry:
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `banner` | `true` | Replace the OpenCode logo with the welcome banner and Clawd, and remove OpenCode's home footer (MCP status and version; the banner shows the version). |
+| `banner` | `true` | Replace the OpenCode logo with the welcome banner and Clawd. OpenCode's home footer stays: its MCP status, failed-plugin warning and other plugins' footer items. |
 | `prompt` | `true` | Full-width prompt between rules, Claude Code-style placeholders, the prompt at the bottom of the home screen, and the mode line. |
 | `spinner` | `true` | Show the `✻ Pondering… (12s · ↓ 1.2k tokens)` line and a tip while a session is busy. With `transcript` off, the line becomes `✻ Worked for 12s · done 4:00 PM` once the turn is done. |
 | `transcript` | `true` | Restyle and pace the session transcript: `❯` prompts, `⏺` replies shown a finished line at a time, folded tool calls in Claude Code's words with <kbd>ctrl+o</kbd> to expand, and `✻ Worked for 12s · done 4:00 PM` after each reply. |

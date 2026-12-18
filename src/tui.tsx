@@ -19,7 +19,7 @@ export default Plugin.define({
     const claims: Array<() => void> = []
     if (options.banner || options.prompt || options.statusLine) {
       // Start from the home footer because the logo and prompt have no slots.
-      claims.push(context.ui.slot({ replace: "home.footer", render: () => <HomeChrome context={context} options={options} /> }))
+      claims.push(context.ui.slot({ append: "home.footer", render: () => <HomeChrome context={context} options={options} /> }))
     }
     if (options.prompt) {
       claims.push(
