@@ -114,8 +114,9 @@ The patch is not required for the plugin and does not replace the installed CLI.
 
 ### Install permanently
 
-Clone this repo somewhere, then add the folder to the `plugins` list in
-**`~/.config/opencode/cli.json`**. It's a CLI-only plugin, so it doesn't go in
+Add the GitHub repo to the `plugins` list in **`~/.config/opencode/cli.json`**;
+OpenCode installs it and `opencode plugin update` keeps it current. (A local
+checkout's absolute path works too, for development.) It's a CLI-only plugin, so it doesn't go in
 `opencode.json`. Also add `-opencode.prompt.footer`, which turns off OpenCode's
 built-in prompt footer: the plugin draws its own in its place (the usage line and
 the keybind hints). Without it, you'll see both.
@@ -123,15 +124,15 @@ the keybind hints). Without it, you'll see both.
 ```jsonc
 {
   "$schema": "https://opencode.ai/v2/cli.json",
-  "plugins": ["/absolute/path/to/opencode-claude", "-opencode.prompt.footer"]
+  "plugins": ["github:oliver-mee/opencode-claude-style#main", "-opencode.prompt.footer"]
 }
 ```
 
 When the plugin loads, it copies `themes/claude-code.json` into
 `~/.config/opencode/themes/` if it isn't there yet (OpenCode 2 plugins can't
 register themes directly), and replaces the old-format copy that OpenCode 1.x
-installed. It leaves a copy you've edited alone; delete the file to get the
-bundled one back. The first time it installs the theme, it also picks it in
+installed. A copy it wrote follows the bundled theme on later updates; it leaves
+a copy you've edited alone, so delete the file to get the bundled one back. The first time it installs the theme, it also picks it in
 `cli.json`, unless you've already chosen a theme there. After that, `/themes`
 switches themes as usual.
 
