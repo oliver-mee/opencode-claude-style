@@ -219,23 +219,114 @@ export function contextUsage(messages: ReadonlyArray<UsageMessage>, models: Read
   if (tokens <= 0) return
   const { providerID, id } = reply.model
   const limit = models.find((m) => m.providerID === providerID && m.id === id)?.limit?.context
-  return { tokens, percent: limit ? Math.round((tokens / limit) * 100) : undefined, providerID }
+  // As OpenCode's footer: a cache share once the provider has shown it caches, and a
+  // "cold start" (nothing read from cache yet) that the footer leaves out.
+  const caches = messages.some((m) => m.type === "assistant" && ((m.tokens?.cache.read ?? 0) > 0 || (m.tokens?.cache.write ?? 0) > 0))
+  const prompt = Math.max(0, t.input) + Math.max(0, t.cache.read) + Math.max(0, t.cache.write)
+  return {
+    tokens,
+    percent: limit ? Math.round((tokens / limit) * 100) : undefined,
+    providerID,
+    cacheHitPercent: caches ? cacheHitPercent(t) : undefined,
+    coldStart: caches && prompt > 0 && t.cache.read <= 0,
+  }
+}
+
+/**
+ * The share of a step's prompt read from cache, as OpenCode works it out
+ * (`@opencode/util/session-turn`): one decimal between 99 and 100 so a near-full
+ * hit doesn't read as 100%.
+ */
+export function cacheHitPercent(tokens: { input?: number; cache?: { read: number; write: number } }) {
+  if (!tokens.cache) return
+  const read = Math.max(0, tokens.cache.read)
+  const prompt = Math.max(0, tokens.input ?? 0) + read + Math.max(0, tokens.cache.write)
+  if (prompt <= 0) return
+  const raw = (read / prompt) * 100
+  return raw >= 99 && raw < 100 ? Math.floor(raw * 10) / 10 : Math.round(raw)
+}
+
+/** A background job, as `context.data.job.list` reports it. */
+export type JobLike = { kind: string; sessionID: string; childSessionID?: string }
+
+/** What a session has running, counted as OpenCode's own footer counts it. */
+export type BusyCounts = { scripts: number; images: number; videos: number; subagents: number; shells: number }
+
+/**
+ * Count a session's running work the way OpenCode 2.6's footer does: its own
+ * scripts, images and videos, its shells, and every subagent below it that is
+ * running or still owns a job (a background subagent can be idle while its job runs).
+ */
+export function busyCounts(input: {
+  sessionID: string
+  jobs: ReadonlyArray<JobLike>
+  family: ReadonlyArray<string>
+  status: (id: string) => string | undefined
+  parentOf: (id: string) => string | undefined
+  shells: number
+}): BusyCounts {
+  const own = (kind: string) => input.jobs.filter((job) => job.sessionID === input.sessionID && job.kind === kind).length
+  const owns = (id: string) =>
+    input.jobs.some((job) => {
+      const seen = new Set<string>()
+      let current: string | undefined = job.kind === "subagent" ? job.childSessionID : job.sessionID
+      while (current && !seen.has(current)) {
+        if (current === id) return true
+        seen.add(current)
+        current = input.parentOf(current) ?? (job.kind === "subagent" && current === job.childSessionID ? job.sessionID : undefined)
+      }
+      return false
+    })
+  return {
+    scripts: own("codemode"),
+    images: own("image"),
+    videos: own("video"),
+    subagents: input.family.filter((id) => id !== input.sessionID && (input.status(id) === "running" || owns(id))).length,
+    shells: input.shells,
+  }
+}
+
+/** "1 script · 2 images · 1 subagent", leaving out what isn't running. */
+export function busyLabel(counts: BusyCounts) {
+  const label = (n: number, noun: string) => (n ? `${n} ${noun}${n === 1 ? "" : "s"}` : "")
+  return [
+    label(counts.scripts, "script"),
+    label(counts.images, "image"),
+    label(counts.videos, "video"),
+    label(counts.subagents, "subagent"),
+    label(counts.shells, "shell"),
+  ].filter(Boolean).join(" · ")
+}
+
+/** The tab OpenCode's running-work picker should open on, as its footer picks it. */
+export function busyTab(counts: BusyCounts) {
+  if (counts.subagents) return "subagents"
+  if (counts.scripts || counts.images || counts.videos) return "jobs"
+  if (counts.shells) return "shell"
+  return "subagents"
 }
 
 /** A subscription's rolling usage windows, as percentages used, and when each resets (epoch ms). */
 export type Limits = { fiveHour?: number; sevenDay?: number; fiveHourResets?: number; sevenDayResets?: number }
 
 /**
- * "14.9k | ctx 25% | $0.12 | 5h: 48% | 7d: 6%", leaving out whatever isn't known.
- * If that's longer than `max` columns, parts are dropped until it fits: the token
- * count first, then the cost, the context, and the 7-day and 5-hour limits.
+ * "14.9k | ctx 25% | 84% cache | $0.12 | $0.03 sub | 5h: 48% | 7d: 6%", leaving
+ * out whatever isn't known. If that's longer than `max` columns, parts are dropped
+ * until it fits: the cache share and subagent spend first (as OpenCode's footer
+ * sheds them), then the token count, the cost, the context, and the 7-day and
+ * 5-hour limits.
  */
-export function usageLine(input: { tokens: number; percent?: number; cost?: string; limits?: Limits }, max = Infinity) {
+export function usageLine(
+  input: { tokens: number; percent?: number; cost?: string; subagentCost?: string; cache?: number; limits?: Limits },
+  max = Infinity,
+) {
   const pct = (value: number) => `${Math.round(value)}%`
   const parts = [
     { text: formatCount(input.tokens), drop: 0 },
     { text: input.percent !== undefined ? `ctx ${pct(input.percent)}` : undefined, drop: 2 },
+    { text: input.cache !== undefined ? `${input.cache}% cache` : undefined, drop: -2 },
     { text: input.cost, drop: 1 },
+    { text: input.subagentCost ? `${input.subagentCost} sub` : undefined, drop: -1 },
     { text: input.limits?.fiveHour !== undefined ? `5h: ${pct(input.limits.fiveHour)}` : undefined, drop: 4 },
     { text: input.limits?.sevenDay !== undefined ? `7d: ${pct(input.limits.sevenDay)}` : undefined, drop: 3 },
   ].filter((part): part is { text: string; drop: number } => !!part.text)

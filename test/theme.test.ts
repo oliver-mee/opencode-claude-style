@@ -107,6 +107,21 @@ describe("installTheme", () => {
     expect(JSON.parse(readFileSync(target(dir), "utf8"))).toEqual(edited)
   })
 
+  test("updates a copy it wrote when the bundled theme changes, but not once you edit it", () => {
+    const dir = fresh()
+    installTheme({ activate: false }, dir)
+    const older = { ...theme, base: { ...theme.base, categorical: ["older"] } }
+    const olderText = JSON.stringify(older)
+    // As if an earlier version wrote this copy and recorded it.
+    writeFileSync(target(dir), olderText)
+    writeFileSync(`${target(dir)}.sha256`, new Bun.CryptoHasher("sha256").update(olderText).digest("hex"))
+    expect(installTheme({ activate: false }, dir)).toBe(true)
+    expect(JSON.parse(readFileSync(target(dir), "utf8"))).toEqual(theme)
+    writeFileSync(target(dir), olderText)
+    expect(installTheme({ activate: false }, dir)).toBe(false)
+    expect(readFileSync(target(dir), "utf8")).toBe(olderText)
+  })
+
   test("replaces the old-format copy earlier versions installed, without switching themes", () => {
     const dir = fresh()
     mkdirSync(path.join(dir, "themes"), { recursive: true })

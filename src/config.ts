@@ -1,4 +1,4 @@
-const footerFields = ["model", "effort", "directory", "tokens", "context", "openviking"] as const
+const footerFields = ["model", "effort", "directory", "tokens", "context", "cache", "cost", "openviking"] as const
 export type FooterField = typeof footerFields[number]
 
 export function footerSeparator(previous: FooterField | undefined, field: FooterField) {
@@ -24,7 +24,7 @@ export function fitFooter(fields: readonly FooterField[], values: Partial<Record
     }
     values[field] = shortened + "…"
   }
-  for (const field of ["directory", "effort", "model", "openviking", "tokens", "context"] as const) {
+  for (const field of ["cache", "cost", "directory", "effort", "model", "openviking", "tokens", "context"] as const) {
     if (width() <= columns || visible.length <= 1) break
     const index = visible.indexOf(field)
     if (index !== -1) visible.splice(index, 1)

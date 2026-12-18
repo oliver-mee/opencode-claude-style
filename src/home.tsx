@@ -1,7 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import type { Renderable } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/solid"
+import { useTerminalDimensions } from "./dims"
 import { getOwner, onCleanup, onMount } from "solid-js"
 import { gutter } from "./prompt"
 import { StatusLine } from "./statusline"
@@ -58,7 +58,7 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
       if (!logo) return
       banner ??= detach(owner, null, () => (
         <box flexShrink={0}>
-          <Welcome context={props.context} width={Math.max(20, dims().width - 2 * gutter(dims().width))}
+          <Welcome context={props.context} width={Math.max(20, dims().width - 2 * gutter(dims().width))} height={dims().height}
             name={props.options.name} title={props.options.bannerTitle} />
         </box>
       ))

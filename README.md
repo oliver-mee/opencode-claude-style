@@ -21,7 +21,7 @@ work exactly as before. None of Claude Code's features are copied.
 | Piece | What it changes |
 | --- | --- |
 | **`claude-code` theme** | Claude Code's dark and light palettes: brand orange `#D77757`, the gray user-message background, the lavender accent used for inline code and links, success/error/warning colors, diff backgrounds, Monokai Extended (dark) and GitHub (light) syntax colors. The background is transparent, so your terminal's background shows through as it does in Claude Code. |
-| **Welcome banner** | Replaces the OpenCode logo with Claude Code's welcome box: an orange rounded border with the name and version in the top edge, "Welcome back *name*!", **Clawd**, your model and directory, plus "Tips for getting started" and "Recent activity" (your latest OpenCode sessions). Below 64 columns it switches to Claude Code's compact three-line header. |
+| **Welcome banner** | Replaces the OpenCode logo with Claude Code's welcome box: an orange rounded border with the name and version in the top edge, "Welcome back *name*!", **Clawd**, your model and directory, plus "Tips for getting started" and "Recent activity" (your latest OpenCode sessions). Below 64 columns or 20 rows it switches to Claude Code's compact three-line header. |
 | **Clawd** | Drawn from the same quadrant-block characters Claude Code uses (`▐▛███▜▌` / `▝▜█████▛▘` / `▘▘ ▝▝`), with black eyes. |
 | **Prompt** | Sits at the bottom of the home screen, as it does in a session, and spans the full terminal width between two horizontal rules, like Claude Code's input. It starts with Claude Code's `❯` (`!` in shell mode) instead of OpenCode's colored bar, has no filled background, and uses Claude Code's placeholder suggestions (`Try "fix lint errors"`, `Try "how does <filepath> work?"`, …). OpenCode's agent and model row is removed from inside the prompt. |
 | **Mode line** | The bottom line names the active OpenCode agent: `⏵⏵ Build · auto` while Build is auto-accepting, `⏵⏵ Build` otherwise, or `⏸ Plan`. Build is lavender and Plan is teal unless you've given the agent a `color`; other agents get `⏵⏵` in their OpenCode color. Shell mode shows `! Shell`. The cycle hint follows the `agent.cycle` binding. |
@@ -33,7 +33,7 @@ work exactly as before. None of Claude Code's features are copied.
 
 ## Install
 
-Requires OpenCode **2.2** or later; tested with 2.2.0. (OpenCode 1.x plugins
+Requires OpenCode **2.6** or later; tested with 2.6.3 (OpenTUI 0.9.18). (OpenCode 1.x plugins
 don't run in 2.0; use the last 1.x-compatible commit, `9253328`, for OpenCode
 1.18.) OpenCode loads CLI plugins with its own Bun runtime, so there's no build
 step.
@@ -78,7 +78,7 @@ Put the overrides in the plugin's `options` in `~/.config/opencode/cli.json`:
         "preset": "claude",
         "layout": { "density": "compact", "gutter": 0, "footerGap": 0 },
         "prompt": { "marker": "❯", "border": "rules", "cursorColor": "accent" },
-        "footer": { "enabled": true, "fields": ["model", "effort", "directory", "tokens", "context", "openviking"] }
+        "footer": { "enabled": true, "fields": ["model", "effort", "directory", "tokens", "context", "cache", "cost", "openviking"] }
       }
     },
     "-opencode.prompt.footer"
@@ -89,7 +89,7 @@ Put the overrides in the plugin's `options` in `~/.config/opencode/cli.json`:
 - `preset`: `claude` is the default. `minimal` keeps the prompt and native status line but leaves the welcome screen, spinner, and transcript styling alone.
 - `layout.density`: `compact` removes the built-in session gutter and bottom row; `comfortable` keeps a two-column gutter and one bottom row. Set `gutter` explicitly for 0–8 columns or `footerGap` for 0–2 blank rows between the footer lines.
 - `prompt`: set `enabled: false` (or use the existing `prompt: false`) to keep the original composer. `marker` is a single printable character, `border` is `rules` or `none`, and `cursorColor` is `accent`, `terminal` (leave OpenCode's cursor colour alone), or a `#rrggbb` colour.
-- `footer.fields`: choose the fields and their order. Removing `openviking` also turns off the footer's OpenViking calls. `footer.enabled` supersedes `sessionStatus` when both are set. The existing `statusLine` command remains usable when the native footer is off.
+- `footer.fields`: choose the fields and their order. `cache` is the prompt-cache hit rate and `cost` the session's spend with its subagents' share, both as OpenCode's own footer shows them; they're dropped first when the row is narrow. Removing `openviking` also turns off the footer's OpenViking calls. `footer.enabled` supersedes `sessionStatus` when both are set. The existing `statusLine` command remains usable when the native footer is off.
 
 The selected OpenCode theme still controls colours. Layout defaults and option
 parsing are kept in [`src/config.ts`](src/config.ts); presets can be updated there
@@ -196,7 +196,7 @@ names follow Claude Code's where there's an equivalent):
   "session_name": "Fix the login bug",
   "cwd": "/path/to/project",
   "workspace": { "current_dir": "/path/to/project" },
-  "version": "2.2.0",               // OpenCode's
+  "version": "2.6.3",               // OpenCode's
   "model": { "id": "anthropic/claude-sonnet-5", "display_name": "Claude Sonnet 5", "variant": null },
   "cost": { "total_cost_usd": 0.12 },
   "context": { "tokens": 14900, "used_percentage": 8 },
@@ -304,6 +304,23 @@ OpenCode styling:
   pink bash border.
 - Hovering over one of your earlier prompts clears its gray band, since OpenCode
   highlights it with the same (transparent) color as the prompt.
+- OpenCode features Claude Code lacks stay, restyled: the footer keeps OpenCode's
+  running scripts, images, videos, subagents and shells, the `/goal` status, the
+  prompt-cache hit rate and subagent spend. `prompt.hints: false` hides the
+  shortcut hints, as it does in stock OpenCode.
+
+### Recommended OpenCode settings
+
+`"experimental": { "compaction_fold": true }` in `cli.json` folds automatic
+compactions into one line, close to Claude Code's "Conversation compacted".
+
+### Not done yet
+
+- The one-frame overflow when a tall prompt first outgrows a short screen. OpenTUI
+  0.9 still lays out natively with no hook between layout and paint for a node
+  that isn't the root, so the cap can only follow a frame later.
+- Pacing by finished Markdown block (OpenTUI 0.9's `committedBlockCount`) instead
+  of by line.
 
 ## Development
 

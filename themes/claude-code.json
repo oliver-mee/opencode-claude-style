@@ -13,6 +13,7 @@
     "text": {
       "base": "#FFFFFF",
       "muted": "#999999",
+      "selection": "$text.base",
       "action": {
         "primary": {
           "base": "$text.base",
@@ -54,6 +55,7 @@
     },
     "background": {
       "base": "transparent",
+      "selection": "$hue.band.400",
       "raised": {
         "base": "$hue.band.200",
         "high": "$hue.band.300",
@@ -147,6 +149,15 @@
       "image": "#B1B9F9",
       "imageText": "#999999",
       "codeBlock": "#FFFFFF"
+    },
+    "find": {
+      "text": {
+        "current": "#000000"
+      },
+      "background": {
+        "match": "$hue.band.300",
+        "current": "$hue.interactive.200"
+      }
     },
     "@dialog": {
       "background": {

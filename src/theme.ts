@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
 export const THEME = "claude-code"
@@ -28,10 +29,15 @@ function writeAtomic(file: string, text: string) {
   renameSync(tmp, file)
 }
 
+const digest = (text: string) => createHash("sha256").update(text).digest("hex")
+
 /**
  * Copy the bundled theme into OpenCode's themes folder, where OpenCode looks for
  * custom themes (plugins can't register them directly). Update older bundled
  * copies while leaving user-edited themes alone. Returns whether a file was written.
+ *
+ * A `<theme>.json.sha256` file beside each copy records what was last written, so
+ * a copy nobody has edited since follows the bundled theme when it changes.
  */
 export function installTheme(options: { activate: boolean; opaque?: boolean }, dir = configDir()) {
   try {
@@ -61,8 +67,16 @@ export function installTheme(options: { activate: boolean; opaque?: boolean }, d
       }
       text = JSON.stringify(theme, null, 2) + "\n"
     }
-    if (!fresh && !legacy && !oldSessionTheme) return false
+    const stamp = `${target}.sha256`
+    const current = existsSync(target) ? readFileSync(target, "utf8") : undefined
+    const ours = current !== undefined && existsSync(stamp) && readFileSync(stamp, "utf8").trim() === digest(current)
+    if (current === text) {
+      if (!ours) writeAtomic(stamp, digest(text) + "\n")
+      return false
+    }
+    if (!fresh && !legacy && !oldSessionTheme && !ours) return false
     writeAtomic(target, text)
+    writeAtomic(stamp, digest(text) + "\n")
     if (fresh && options.activate && !options.opaque) activate(dir)
     // OpenCode reads its themes folder at startup and again on SIGUSR2, so the
     // theme is available right away. Without a handler SIGUSR2 would end the
@@ -102,6 +116,29 @@ export function verbositySet(dir = configDir()) {
   if (inline && pick(readInline(inline)) != null) return true
   const file = path.join(dir, "cli.json")
   return pick(existsSync(file) ? readJson(file) : undefined) != null
+}
+
+/**
+ * Whether OpenCode's `prompt.hints` setting (Settings → Input → Shortcut hints)
+ * allows the shortcut hints under the prompt. OPENCODE_CLI_CONFIG_CONTENT is
+ * merged over cli.json, so it wins.
+ */
+export function promptHints(dir = configDir()) {
+  const pick = (config: unknown) => (config as { prompt?: { hints?: unknown } } | undefined)?.prompt?.hints
+  const inline = process.env.OPENCODE_CLI_CONFIG_CONTENT
+  const fromInline = inline ? pick(readInline(inline)) : undefined
+  if (typeof fromInline === "boolean") return fromInline
+  const file = path.join(dir, "cli.json")
+  return pick(existsSync(file) ? readJson(file) : undefined) !== false
+}
+
+/** When cli.json last changed, to re-read settings only after an edit. */
+export function cliConfigStamp(dir = configDir()) {
+  try {
+    return statSync(path.join(dir, "cli.json")).mtimeMs
+  } catch {
+    return 0
+  }
 }
 
 function readInline(text: string) {

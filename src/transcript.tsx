@@ -118,11 +118,9 @@ function pinReadingPosition(context: Context, root: Renderable) {
   }
   let ancestor = mounted?.parent
   while (ancestor && !("verticalScrollBar" in ancestor)) ancestor = ancestor.parent
-  const scroll = ancestor as (ScrollBoxRenderable & {
-    anchor?: (node: Renderable) => () => void
-    afterLayout?: (callback: () => void) => void
-  }) | undefined
-  if (!scroll?.anchor || !scroll.afterLayout || scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height) return
+  const scroll = ancestor as ScrollBoxRenderable | undefined
+  // The plugin's OpenTUI may not be OpenCode's, so check the methods exist before relying on them.
+  if (typeof scroll?.anchor !== "function" || typeof scroll.afterLayout !== "function" || scroll.scrollTop >= scroll.scrollHeight - scroll.viewport.height) return
   const top = scroll.viewport.y
   const bottom = top + scroll.viewport.height
   const promptIDs = new Set(prompts.map((message) => message.id))
@@ -132,7 +130,7 @@ function pinReadingPosition(context: Context, root: Renderable) {
   const unpin = scroll.anchor(node)
   return () => {
     // Keep the anchor through the rebuild and the follow-up layout of restyled rows.
-    if (!scroll.isDestroyed) scroll.afterLayout?.(() => scroll.afterLayout?.(unpin))
+    if (!scroll.isDestroyed) scroll.afterLayout(() => scroll.afterLayout(unpin))
   }
 }
 
@@ -279,7 +277,7 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
         if (body) {
           placeIn(
             decoration(`bullet:${idOf(node)}`, null, () => (
-              <text position="absolute" left={1} top={0} fg={theme().text.base} selectable={false}>
+              <text position="absolute" left={1} top={0} zIndex={1} fg={theme().text.base} selectable={false}>
                 ⏺
               </text>
             )),
@@ -401,7 +399,7 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     }
     placeIn(
       decoration(`prompt:${node.id}`, null, () => (
-        <text position="absolute" left={0} top={0} fg={theme().text.muted} selectable={false}>
+        <text position="absolute" left={0} top={0} zIndex={1} fg={theme().text.muted} selectable={false}>
           ❯
         </text>
       )),

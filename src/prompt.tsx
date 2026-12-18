@@ -2,7 +2,8 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { SlotMap } from "@opencode/plugin/tui/context"
 import { RGBA, TextAttributes, Yoga, type BoxRenderable, type Renderable, type TextRenderable } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/solid"
+import { onAnimationTick } from "@opentui/solid"
+import { useTerminalDimensions } from "./dims"
 import { autocompleteChrome } from "./autocomplete"
 import {
   createEffect,
@@ -36,6 +37,7 @@ import { blankBar, drawn, find, idOf, interceptSetter, isTextarea, onBeforeRende
 import { StatusLine } from "./statusline"
 import { SessionStatus } from "./session-status"
 import { findTranscript, useTranscript } from "./transcript"
+import { useHints } from "./usage"
 
 type Context = Plugin.Context
 type FooterInput = SlotMap["prompt.footer"]
@@ -409,6 +411,7 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean; busy
   const theme = () => props.context.theme
   const dims = useTerminalDimensions()
   const cycle = () => props.context.keymap.shortcuts("agent.cycle")[0] ?? "tab"
+  const hints = useHints()
   const text = (): { main: string; hint?: string } | undefined => {
     if (!props.agent && !props.shell) return
     const label = props.shell ? { glyph: "!", name: "shell" } : modeLabel(props.agent!.name)
@@ -417,7 +420,7 @@ function ModeLine(props: { context: Context; agent?: Agent; shell: boolean; busy
     const name = label.name.charAt(0).toUpperCase() + label.name.slice(1)
     const auto = !props.shell && label.name === "build" && props.agent?.auto
     const main = `${label.glyph} ${name}${auto ? " · auto" : ""}`
-    if (width < 70 || props.shell || props.busy) return { main }
+    if (width < 70 || props.shell || props.busy || !hints()) return { main }
     return { main, hint: ` (${cycle()} to cycle)` }
   }
   const color = () => {
@@ -559,7 +562,7 @@ export function Status(props: { context: Context; options: ResolvedOptions; sess
 
 /**
  * Claude Code's status line while the session is busy:
- * "✻ Pondering… (12s · ↓ 1.2k tokens · thinking)", timed from your message, with
+ * "✻ Pondering… (12s · ↓ 1.2k tokens · thinking)", timed from when the run started, with
  * a tip underneath. The glyph cycles and the verb shimmers.
  */
 function Spinner(props: { context: Context; sessionID: string; nativeInterrupt: boolean }) {
@@ -569,10 +572,15 @@ function Spinner(props: { context: Context; sessionID: string; nativeInterrupt: 
   const mounted = Date.now()
   const verb = spinnerVerbs[Math.floor(Math.random() * spinnerVerbs.length)]
   const tip = tips[Math.floor(Math.random() * tips.length)]
-  const timer = setInterval(() => setTick((t) => t + 1), 120)
-  onCleanup(() => clearInterval(timer))
+  // OpenTUI's shared animation clock, so the spinner draws in OpenCode's own frames.
+  onAnimationTick(1000 / 120, () => setTick((t) => t + 1))
 
   const progress = createMemo(() => turnProgress(turnMessages(props.context, props.sessionID)))
+  // When this run started: a queued prompt waits before it runs, so its own time is too early.
+  const busySince = () => {
+    const busy = props.context.data.session.get(props.sessionID)?.time.busy
+    return typeof busy === "number" && Number.isFinite(busy) ? busy : undefined
+  }
   const glyph = () => spinnerFrames[tick() % spinnerFrames.length]
   // OpenCode spells the key "escape"; Claude Code (and OpenCode's own hint) say "esc".
   const interrupt = () => props.context.keymap.shortcuts("session.interrupt")[0]?.replace(/\bescape\b/, "esc")
@@ -580,7 +588,7 @@ function Spinner(props: { context: Context; sessionID: string; nativeInterrupt: 
     tick()
     const p = progress()
     const parts = [
-      formatDuration(Date.now() - (p?.start ?? mounted)),
+      formatDuration(Date.now() - (busySince() ?? p?.start ?? mounted)),
       p?.tokens ? `↓ ${formatTokens(p.tokens)}` : undefined,
       p?.thinking ? "thinking" : p?.usingTool ? "using tools" : undefined,
       !props.nativeInterrupt && interrupt() ? `${interrupt()} to interrupt` : undefined,

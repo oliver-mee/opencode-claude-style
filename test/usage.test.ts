@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { contextUsage, formatCount, usageLine } from "../src/format"
+import { busyCounts, busyLabel, busyTab, cacheHitPercent, contextUsage, formatCount, usageLine } from "../src/format"
 import { type Credential, oauthFor, parseChatGPTUsage, parseClaudeUsage } from "../src/limits"
 
 describe("formatCount", () => {
@@ -25,7 +25,7 @@ describe("contextUsage", () => {
 
   test("uses the latest reply with token counts", () => {
     const usage = contextUsage([reply("a1", 100), { id: "u1", type: "user" }, reply("a2", 600)], models)
-    expect(usage).toEqual({ tokens: 15_500, percent: 8, providerID: "anthropic" })
+    expect(usage).toEqual({ tokens: 15_500, percent: 8, providerID: "anthropic", cacheHitPercent: 28, coldStart: false })
   })
 
   test("leaves out the percentage for an unknown model", () => {
@@ -41,6 +41,55 @@ describe("contextUsage", () => {
 
   test("is undefined before any reply", () => {
     expect(contextUsage([{ id: "u1", type: "user" }], models)).toBeUndefined()
+  })
+
+  test("leaves out the cache share for a provider that hasn't cached", () => {
+    const plain = { ...reply("a1", 100), tokens: { input: 10_000, output: 100, reasoning: 0, cache: { read: 0, write: 0 } } }
+    expect(contextUsage([plain], models)).toMatchObject({ cacheHitPercent: undefined, coldStart: false })
+  })
+
+  test("marks a cold start when the cache was written but not read", () => {
+    const cold = { ...reply("a1", 100), tokens: { input: 1000, output: 100, reasoning: 0, cache: { read: 0, write: 9000 } } }
+    expect(contextUsage([cold], models)).toMatchObject({ cacheHitPercent: 0, coldStart: true })
+  })
+})
+
+describe("cacheHitPercent", () => {
+  test("keeps a decimal just under 100%", () => {
+    expect(cacheHitPercent({ input: 1, cache: { read: 999, write: 0 } })).toBe(99.9)
+    expect(cacheHitPercent({ input: 0, cache: { read: 10, write: 0 } })).toBe(100)
+    expect(cacheHitPercent({ input: 0, cache: { read: 0, write: 0 } })).toBeUndefined()
+  })
+})
+
+describe("busyCounts", () => {
+  const parents: Record<string, string> = { child: "root", grandchild: "child", idle: "root" }
+  const base = {
+    sessionID: "root",
+    family: ["root", "child", "grandchild", "idle"],
+    status: (id: string) => (id === "child" ? "running" : "idle"),
+    parentOf: (id: string) => parents[id],
+    shells: 1,
+  }
+
+  test("counts the session's own jobs, running subagents, and subagents that own a job", () => {
+    const jobs = [
+      { kind: "codemode", sessionID: "root" },
+      { kind: "image", sessionID: "root" },
+      { kind: "image", sessionID: "root" },
+      { kind: "video", sessionID: "child" },
+      { kind: "subagent", sessionID: "root", childSessionID: "idle" },
+    ]
+    const counts = busyCounts({ ...base, jobs })
+    expect(counts).toEqual({ scripts: 1, images: 2, videos: 0, subagents: 2, shells: 1 })
+    expect(busyLabel(counts)).toBe("1 script · 2 images · 2 subagents · 1 shell")
+    expect(busyTab(counts)).toBe("subagents")
+  })
+
+  test("opens the jobs tab when only jobs run", () => {
+    const counts = busyCounts({ ...base, status: () => "idle", shells: 0, jobs: [{ kind: "video", sessionID: "root" }] })
+    expect(busyLabel(counts)).toBe("1 video")
+    expect(busyTab(counts)).toBe("jobs")
   })
 })
 
@@ -82,6 +131,13 @@ describe("usageLine", () => {
     expect(usageLine(input, 17)).toBe("5h: 48% | 7d: 6%")
     expect(usageLine(input, 7)).toBe("5h: 48%")
     expect(usageLine(input, 3)).toBe("")
+  })
+
+  test("sheds the cache share and subagent spend before anything else", () => {
+    const input = { tokens: 14_900, percent: 25, cache: 84, cost: "$0.12", subagentCost: "$0.03" }
+    expect(usageLine(input)).toBe("14.9k | ctx 25% | 84% cache | $0.12 | $0.03 sub")
+    expect(usageLine(input, 40)).toBe("14.9k | ctx 25% | $0.12 | $0.03 sub")
+    expect(usageLine(input, 25)).toBe("14.9k | ctx 25% | $0.12")
   })
 })
 

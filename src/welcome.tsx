@@ -1,6 +1,6 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
-import { useTerminalDimensions } from "@opentui/solid"
+import { useTerminalDimensions } from "./dims"
 import { createMemo, createResource, For, Show } from "solid-js"
 import { Clawd } from "./clawd"
 import { describeModel, relativeTime, safeUsername, truncateEnd, truncateStart, type ModelInfo } from "./format"
@@ -9,11 +9,15 @@ type Context = Plugin.Context
 
 /** Below this width the banner collapses to Claude Code's condensed three-line header. */
 const WIDE_MIN = 64
+/** Below this many terminal rows the full banner would push the prompt off screen. */
+const TALL_MIN = 20
 
 type Options = {
   context: Context
   /** The banner's width: the home screen's, inside OpenCode's padding. */
   width: number
+  /** The terminal's height, to fall back to the compact header on short screens. */
+  height: number
   title: string
   /** Overrides the name shown in "Welcome back <name>!". */
   name?: string
@@ -34,7 +38,7 @@ export function Welcome(props: Options) {
 
   return (
     <Show
-      when={props.width >= WIDE_MIN}
+      when={props.width >= WIDE_MIN && props.height >= TALL_MIN}
       fallback={<Condensed context={context} title={props.title} version={version()} model={model()} cwd={cwd()} width={props.width} />}
     >
       <Banner {...props} version={version()} model={model()} cwd={cwd()} />
@@ -42,7 +46,7 @@ export function Welcome(props: Options) {
   )
 }
 
-function Condensed(props: Options & { version: string; model?: string; cwd: string }) {
+function Condensed(props: Omit<Options, "height"> & { version: string; model?: string; cwd: string }) {
   const theme = () => props.context.theme
   const textWidth = () => Math.max(1, props.width - 11)
   return (

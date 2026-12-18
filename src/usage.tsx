@@ -2,9 +2,12 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import type { SlotMap } from "@opencode/plugin/tui/context"
 import { TextAttributes } from "@opentui/core"
-import { useTerminalDimensions } from "@opentui/solid"
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { useTerminalDimensions } from "./dims"
+import { type Accessor, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js"
 import {
+  busyCounts,
+  busyLabel,
+  busyTab,
   contextUsage,
   contextWarning,
   formatCount,
@@ -18,6 +21,7 @@ import {
 import { type Credential, fetchLimits, hasLimits } from "./limits"
 import { turnMessages } from "./data"
 import { claude } from "./palette"
+import { cliConfigStamp, promptHints } from "./theme"
 
 type Context = Plugin.Context
 
@@ -30,8 +34,6 @@ const pending = new Set<string>()
 const [version, setVersion] = createSignal(0)
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 export const LIMITS_COMMAND = "claude.usage.limits"
 
@@ -63,10 +65,89 @@ export function sessionUsage(context: Context, sessionID: string | undefined) {
   return usage && { ...usage, location: session.location }
 }
 
+/** OpenCode's `prompt.hints` setting, re-read whenever cli.json changes. Shared by the footer and mode line. */
+const [hintsOn, setHintsOn] = createSignal(promptHints())
+let hintsStamp = cliConfigStamp()
+let hintsUsers = 0
+let hintsTimer: ReturnType<typeof setInterval> | undefined
+export function useHints(): Accessor<boolean> {
+  if (hintsUsers++ === 0) {
+    hintsTimer = setInterval(() => {
+      const stamp = cliConfigStamp()
+      if (stamp === hintsStamp) return
+      hintsStamp = stamp
+      setHintsOn(promptHints())
+    }, 2000)
+  }
+  onCleanup(() => {
+    if (--hintsUsers === 0) clearInterval(hintsTimer)
+  })
+  return hintsOn
+}
+
+type GoalState = { status: "active" | "paused" | "complete"; objective: string }
+
+// Read-only subset of OpenCode's goal plugin contract (`Goal.Definition` in
+// @opencode/schema/goal), kept inline so the plugin needs nothing installed to run.
+const goalContract = {
+  id: "opencode.goal",
+  methods: {
+    get: {
+      input: { type: "object", properties: { sessionID: { type: "string" } }, required: ["sessionID"] },
+      output: {},
+    },
+  },
+  events: { changed: { schema: { type: "object" } } },
+} as const
+
+/**
+ * The session's `/goal`, from OpenCode's goal plugin over RPC, as OpenCode's own
+ * footer reads it: fetched when the session changes or the server reconnects, and
+ * kept current from its `changed` events. A server without the plugin shows none.
+ */
+function useGoal(context: Context, sessionID: Accessor<string | undefined>) {
+  const [goal, setGoal] = createSignal<GoalState>()
+  if (typeof context.client.rpc !== "function") return goal
+  const rpc = context.client.rpc(goalContract)
+  let turn = 0
+  const load = (id: string) => {
+    const current = ++turn
+    const directory = context.data.session.get(id)?.location.directory
+    void rpc.get({ sessionID: id }, directory ? { location: { directory } } : undefined).then(
+      (next) => {
+        if (current === turn && sessionID() === id) setGoal((next as GoalState | null) ?? undefined)
+      },
+      () => undefined,
+    )
+  }
+  onCleanup(
+    rpc.events.on("changed", (event) => {
+      const data = event.data as { sessionID?: string; goal?: GoalState | null }
+      if (data.sessionID !== sessionID()) return
+      turn++
+      setGoal(data.goal ?? undefined)
+    }),
+  )
+  onCleanup(
+    context.data.on("server.connected", () => {
+      const id = sessionID()
+      if (id) load(id)
+    }),
+  )
+  createEffect(
+    on(sessionID, (id) => {
+      setGoal(undefined)
+      if (id) load(id)
+    }),
+  )
+  return goal
+}
+
 /**
  * The right of the prompt's footer, in place of OpenCode's built-in footer plugin
  * (`opencode.prompt.footer`, which has to be turned off in cli.json): running
- * subagents and shells, "15.9k | ctx 8% | 5h: 48% | 7d: 6%", and the
+ * work (scripts, images, videos, subagents and shells, counted as OpenCode counts
+ * them), the `/goal` status, "15.9k | ctx 8% | 84% cache | 5h: 48% | 7d: 6%", and the
  * `shift+tab agents` and `ctrl+p commands` hints. The 5h and 7d parts show only
  * for a ChatGPT or Claude subscription (see limits.ts). The limits are fetched
  * when the session is opened, 30 seconds or more after each turn, and every 5
@@ -79,21 +160,44 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
   const [hovered, setHovered] = createSignal(false)
   const key = (command: string) => context.keymap.shortcuts(command)[0]
 
-  const counts = createMemo(() => {
+  const hintsAllowed = useHints()
+  const goal = useGoal(context, () => props.input.sessionID)
+  const busy = createMemo(() => {
     const id = props.input.sessionID
-    if (!id) return ""
-    const subagents = context.data.session
-      .family(id)
-      .filter((child) => child !== id && context.data.session.status(child) === "running").length
-    const shells = context.data.shell.list(context.location).filter((shell) => shell.metadata.sessionID === id).length
-    return [subagents ? plural(subagents, "subagent") : "", shells ? plural(shells, "shell") : ""].filter(Boolean).join(" · ")
+    if (!id) return
+    return busyCounts({
+      sessionID: id,
+      // Experimental in OpenCode 2.6; older servers have no job list.
+      jobs: context.data.job?.list(id) ?? [],
+      family: context.data.session.family(id),
+      status: (child) => context.data.session.status(child),
+      parentOf: (child) => context.data.session.get(child)?.parentID ?? undefined,
+      shells: context.data.shell.list(context.location).filter((shell) => shell.metadata.sessionID === id).length,
+    })
   })
+  const counts = createMemo(() => {
+    const b = busy()
+    return b ? busyLabel(b) : ""
+  })
+  const goalText = () => {
+    const g = goal()
+    if (!g) return ""
+    return g.status === "paused" ? "◎ goal paused" : g.status === "complete" ? "◎ goal met" : "◎ goal"
+  }
+  const goalColor = () => {
+    const g = goal()
+    if (g?.status === "paused") return theme().text.feedback.warning.base
+    if (g?.status === "complete") return theme().text.feedback.success.base
+    return theme().text.muted
+  }
   const usage = createMemo(() => sessionUsage(context, props.input.sessionID))
   const hints = createMemo(() =>
-    [
-      { key: key("agent.cycle"), label: "agents" },
-      { key: key("command.palette.show"), label: "commands" },
-    ].filter((hint): hint is { key: string; label: string } => !!hint.key && !(props.compact && hint.label === "agents")),
+    !hintsAllowed()
+      ? []
+      : [
+          { key: key("agent.cycle"), label: "agents" },
+          { key: key("command.palette.show"), label: "commands" },
+        ].filter((hint): hint is { key: string; label: string } => !!hint.key && !(props.compact && hint.label === "agents")),
   )
 
   /**
@@ -106,7 +210,7 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
     version()
     const width = Math.max(0, dims().width - 8)
     const warning = props.compact ? undefined : contextWarning(usage()?.percent)
-    const extra = (counts() ? counts().length + 3 : 0) + (warning ? warning.length + 2 : 0)
+    const extra = (counts() ? counts().length + 3 : 0) + (goalText() ? goalText().length + 3 : 0) + (warning ? warning.length + 2 : 0)
     const room = width - Math.min(28, Math.floor(width / 2)) - extra
     const hintText = hints()
       .map((hint) => `${hint.key} ${hint.label}`)
@@ -115,10 +219,15 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
     const id = props.input.sessionID
     if (props.compact || !u || !id) return { usage: "", hints: dims().width >= 44 && hintText.length <= room, warning }
     const cost = context.data.session.cost(id)
+    const session = context.data.session.get(id)
+    // Spend in subagents below this session, as OpenCode's footer shows it.
+    const subagentCost = session && !session.parentID ? Math.max(0, cost - (session.cost ?? 0)) : 0
     const input = {
       tokens: u.tokens,
       percent: u.percent,
+      cache: u.cacheHitPercent !== undefined && !u.coldStart ? u.cacheHitPercent : undefined,
       cost: cost > 0 ? usd.format(cost) : undefined,
+      subagentCost: subagentCost > 0 ? usd.format(subagentCost) : undefined,
       limits: cache.get(u.providerID)?.limits,
     }
     const withHints = usageLine(input, room - hintText.length - 2)
@@ -160,14 +269,14 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
             </text>
           )}
         </Show>
-        <Show when={counts() || (props.input.showDetails && layout().usage)}>
+        <Show when={counts() || goalText() || (props.input.showDetails && layout().usage)}>
           <box flexDirection="row" flexShrink={0}>
             <Show when={counts()}>
               <box
                 flexShrink={0}
                 onMouseOver={() => setHovered(true)}
                 onMouseOut={() => setHovered(false)}
-                onMouseUp={() => context.keymap.dispatch("session.child.first")}
+                onMouseUp={() => context.keymap.dispatch("session.child.first", busyTab(busy()!))}
               >
                 <text fg={hovered() ? theme().text.base : theme().text.muted} wrapMode="none">
                   {key("session.child.first") ? `${key("session.child.first")} ` : ""}
@@ -175,9 +284,17 @@ export function UsageFooter(props: { context: Context; input: SlotMap["prompt.fo
                 </text>
               </box>
             </Show>
-            <Show when={props.input.showDetails && layout().usage}>
+            <Show when={goalText()}>
               <text fg={theme().text.muted} wrapMode="none" flexShrink={0}>
                 {counts() ? " · " : ""}
+              </text>
+              <text fg={goalColor()} wrapMode="none" flexShrink={0}>
+                {goalText()}
+              </text>
+            </Show>
+            <Show when={props.input.showDetails && layout().usage}>
+              <text fg={theme().text.muted} wrapMode="none" flexShrink={0}>
+                {counts() || goalText() ? " · " : ""}
                 {layout().usage}
               </text>
             </Show>

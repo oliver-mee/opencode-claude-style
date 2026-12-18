@@ -144,9 +144,12 @@ export function interceptPrototypeSetter<T>(
   return { set, restore: () => Object.defineProperty(owner, key, original) }
 }
 
-/** Whether `node` is one of OpenTUI's markdown renderables. */
+/**
+ * Whether `node` is one of OpenTUI's markdown renderables. Code views also have
+ * `content`, `streaming` and `conceal`; only markdown has `tableOptions`.
+ */
 export function isMarkdown(node: Renderable) {
-  return "content" in node && "streaming" in node && "conceal" in node
+  return "content" in node && "streaming" in node && "conceal" in node && "tableOptions" in node
 }
 
 /**
