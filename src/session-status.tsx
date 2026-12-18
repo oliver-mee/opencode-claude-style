@@ -2,7 +2,7 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "./dims"
 import { basename } from "node:path"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack, type Accessor } from "solid-js"
 import { fitFooter, footerSeparator, type FooterField } from "./config"
 import { formatCount } from "./format"
 import { sessionUsage } from "./usage"
@@ -36,6 +36,9 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
     return id ? context.data.session.get(id) : undefined
   }
   const location = () => session()?.location ?? context.location ?? context.data.location.default()
+  // Effects that call the OpenViking plugin depend on the directory, not the location
+  // object, which can change identity on every session update.
+  const directory = createMemo(() => location().directory)
   const usage = createMemo(() => sessionUsage(context, props.sessionID()))
   const model = createMemo(() => {
     const selected = context.ui.model.current()
@@ -53,7 +56,8 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
     if (!props.fields.includes("openviking")) return
     const id = props.sessionID()
     if (!id || typeof context.client.rpc !== "function") return
-    const current = location()
+    directory()
+    const current = untrack(location)
     const rpc = context.client.rpc(controls)
     const controller = new AbortController()
     const refresh = async () => {
@@ -78,7 +82,8 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
     if (!props.fields.includes("openviking")) return
     const id = props.sessionID()
     if (!id || typeof context.client.rpc !== "function") return
-    const current = location()
+    directory()
+    const current = untrack(location)
     // Refresh as a turn starts and ends, and discard replies from the previous session.
     context.data.session.status(id)
     const controller = new AbortController()
@@ -89,11 +94,11 @@ export function SessionStatus(props: { context: Plugin.Context; sessionID: Acces
         if (!controller.signal.aborted) setRecall(view?.state === "available" && Array.isArray(view.turns) ? view.turns.length : undefined)
       })
       .catch(() => { if (!controller.signal.aborted) setRecall(undefined) })
-    onCleanup(() => {
-      controller.abort()
-      setRecall(undefined)
-    })
+    // Keep showing the last count until the new reply lands, so it doesn't blink at
+    // every turn; a different session starts blank.
+    onCleanup(() => controller.abort())
   })
+  createEffect(on(props.sessionID, () => setRecall(undefined), { defer: true }))
 
   const percent = () => usage()?.percent
   const barLength = () => columns() < 70 ? 5 : 10
