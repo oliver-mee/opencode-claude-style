@@ -13,6 +13,8 @@ import { blankBar, debug, drawn, find, idOf, isMarkdown, onBeforeRender, placeBe
 type Context = Plugin.Context
 
 export const EXPAND_COMMAND = "claude.transcript.expand"
+/** The same command in the ctrl+p palette (see ExpandKey). */
+const EXPAND_PALETTE_COMMAND = "claude.transcript.expand.palette"
 const THINKING_COMMAND = "session.toggle.thinking"
 const VERBOSITY_COMMAND = "session.verbosity.cycle"
 
@@ -76,7 +78,6 @@ export function ExpandKey(props: { context: Context }) {
         title: level() === "high" ? "Collapse tool calls and thinking" : "Expand tool calls and thinking",
         group: "Session",
         bind: "ctrl+o",
-        palette: true,
         async run() {
           if (changing) return
           changing = true
@@ -99,6 +100,25 @@ export function ExpandKey(props: { context: Context }) {
       },
     ],
     bindings: [EXPAND_COMMAND],
+  }))
+  // The palette lists only commands still reachable while it's open, and it opens
+  // in its own input mode, so a command in the layer above never shows there. List
+  // it from a global layer, without a key: ctrl+o stays in the session layer, where
+  // it doesn't take over OpenCode's own ctrl+o on the home screen or in dialogs.
+  context.keymap.layer(() => ({
+    mode: "global",
+    enabled: () => context.ui.router.current().type === "session",
+    commands: [
+      {
+        id: EXPAND_PALETTE_COMMAND,
+        title: level() === "high" ? "Collapse tool calls and thinking" : "Expand tool calls and thinking",
+        description: "ctrl+o",
+        group: "Session",
+        bind: false,
+        palette: true,
+        run: () => context.keymap.dispatch(EXPAND_COMMAND),
+      },
+    ],
   }))
   // Don't leave OpenCode's thinking expanded because of us.
   onCleanup(() => {
