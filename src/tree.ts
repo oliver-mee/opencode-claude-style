@@ -96,18 +96,6 @@ export function textOf(node: Renderable | undefined) {
   return typeof text === "string" ? text : undefined
 }
 
-/** The first text found in a subtree, depth first, skipping spinners' glyphs. */
-export function firstText(node: Renderable, depth = 0): string | undefined {
-  if (idOf(node).startsWith("spinner")) return
-  const own = textOf(node)
-  if (own !== undefined) return own
-  if (depth >= 4) return
-  for (const child of drawn(node)) {
-    const text = firstText(child, depth + 1)
-    if (text !== undefined) return text
-  }
-}
-
 /**
  * Route every assignment to `node[key]` through `write`, which gets the value and
  * the original setter to pass it on with (or not). Reads still go to the original

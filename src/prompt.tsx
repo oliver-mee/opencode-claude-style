@@ -29,7 +29,7 @@ import {
   turnVerb,
 } from "./format"
 import { turnMessages } from "./data"
-import { claude, pick, spinnerFrames, spinnerVerbs, tips } from "./palette"
+import { claude, spinnerFrames, spinnerVerbs, tips } from "./palette"
 import { ACCEPT_COMMAND, dismissSuggestion, suggestion } from "./suggest"
 import type { ResolvedOptions } from "./config"
 import { type Detached, detach } from "./detach"
@@ -658,7 +658,7 @@ function Spinner(props: { context: Context; sessionID: string; nativeInterrupt: 
     }
     return parts.filter(Boolean).join(" · ")
   }
-  const shimmer = () => pick(claude.shimmer, props.context.themeMode)
+  const shimmer = () => claude.shimmer[props.context.themeMode]
   const label = `${verb}…`
   // A three-character highlight that sweeps across the verb, then pauses briefly.
   const sweep = () => (tick() % (label.length + 8)) - 2

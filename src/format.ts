@@ -1,5 +1,4 @@
 import os from "node:os"
-import path from "node:path"
 
 /** The prompt's selected model, as OpenCode reports it. */
 export type ModelRef = { providerID: string; modelID: string }
@@ -24,12 +23,6 @@ export function safeUsername() {
   } catch {
     return "there"
   }
-}
-
-export function abbreviateHome(dir: string) {
-  const home = os.homedir()
-  if (home && (dir === home || dir.startsWith(home + path.sep))) return "~" + dir.slice(home.length)
-  return dir
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })

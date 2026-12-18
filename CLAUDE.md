@@ -40,7 +40,7 @@ Key techniques that are easy to break if you don't know about them:
 
 **Theme.** `themes/claude-code.json` is an OpenCode theme document. OpenCode 2 plugins can't register themes, so `src/theme.ts` copies it into `~/.config/opencode/themes/` on load (leaving a user-edited copy alone, replacing the old 1.x-format copy) and, the first time only, selects it in `cli.json` unless a theme is already chosen. `test/theme.test.ts` validates it with OpenCode's own `parseThemeDocument`/`resolveThemeDocument`.
 
-**Pure logic vs. UI.** `src/format.ts` holds the pure, tested helpers (model labels, durations, turn timing, tool-call summaries and shell-command classification). `src/palette.ts` holds Claude Code colors that have no theme token, spinner glyphs, verbs, and tips. `src/data.ts` adapts session messages into the shape these helpers read. Put new testable logic in `format.ts` rather than the components.
+**Pure logic vs. UI.** `src/format.ts` holds the pure, tested helpers (model labels, durations, turn timing, and tool-call summaries). `src/palette.ts` holds Claude Code colors that have no theme token, spinner glyphs, verbs, and tips. `src/data.ts` adapts session messages into the shape these helpers read. Put new testable logic in `format.ts` rather than the components.
 
 **Folding** is OpenCode's own `session.verbosity: "low"`. `transcript.tsx` only rewords its summary line (found by its text, via `claudeSummary` in `format.ts`) and drives ctrl+o by dispatching `session.verbosity.cycle`, reading the current level from that command's title. Don't read `context.keymap.commands()` inside a `keymap.layer` factory: the list includes the layer, and the cycle hangs the TUI before its first frame. Read it in an effect and pass a signal.
 

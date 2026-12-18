@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import os from "node:os"
-import path from "node:path"
 import {
-  abbreviateHome,
   contextWarning,
   formatReset,
   parseAnsi,
@@ -80,14 +77,6 @@ describe("text helpers", () => {
   test("truncateStart keeps the tail of a path", () => {
     expect(truncateStart("/a/b/c/project", 8)).toBe("…project")
     expect(truncateStart("short", 8)).toBe("short")
-  })
-
-  test("abbreviateHome", () => {
-    const home = os.homedir()
-    expect(abbreviateHome(path.join(home, "code", "app"))).toBe(path.join("~", "code", "app"))
-    expect(abbreviateHome(home)).toBe("~")
-    expect(abbreviateHome(home + "other")).toBe(home + "other")
-    expect(abbreviateHome("/opt/app")).toBe("/opt/app")
   })
 
   test("relativeTime", () => {

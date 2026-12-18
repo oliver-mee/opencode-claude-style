@@ -9,18 +9,9 @@ export const claude = {
   body: "#D77757",
   /** Clawd's eyes. Claude Code paints these black in every theme. */
   eyes: "#000000",
+  /** The spinner verb's sweeping highlight, per theme mode. */
   shimmer: { dark: "#EB9F7F", light: "#F59575" },
-  /** Prompt border colors per input mode. */
-  promptBorder: { dark: "#888888", light: "#999999" },
-  bashBorder: { dark: "#FD5DB1", light: "#FF0087" },
-  planMode: { dark: "#48968C", light: "#006666" },
 } as const
-
-export type Mode = "dark" | "light"
-
-export function pick(color: { dark: string; light: string }, mode: Mode) {
-  return color[mode]
-}
 
 /** The glyph cycle Claude Code's spinner uses, played forward then backward. */
 const glyphs = ["·", "✢", "✳", "✶", "✻", "✽"]
