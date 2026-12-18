@@ -21,6 +21,7 @@ import {
 import { type Credential, fetchLimits, hasLimits } from "./limits"
 import { turnMessages } from "./data"
 import { claude } from "./palette"
+import { debug } from "./tree"
 import { cliConfigStamp, promptHints } from "./theme"
 
 type Context = Plugin.Context
@@ -37,8 +38,12 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 
 export const LIMITS_COMMAND = "claude.usage.limits"
 
-const credentials = (context: Context) => async () =>
-  ((await context.client.credential.list().catch(() => [])) ?? []) as ReadonlyArray<Credential>
+/** OpenCode's stored logins, or none if it doesn't answer within 10 seconds. */
+const credentials = (context: Context) => async () => {
+  const timeout = new Promise<[]>((resolve) => setTimeout(() => resolve([]), 10_000))
+  const list = context.client.credential.list().catch(() => [])
+  return ((await Promise.race([list, timeout])) ?? []) as ReadonlyArray<Credential>
+}
 
 /**
  * Fetch a provider's limits into the shared cache, unless a fetch is already
@@ -49,11 +54,16 @@ function requestLimits(context: Context, providerID: string, maxAge: number) {
   const entry = cache.get(providerID)
   if (entry && Date.now() - entry.at < maxAge) return
   pending.add(providerID)
-  fetchLimits(providerID, credentials(context)).then((limits) => {
-    pending.delete(providerID)
-    cache.set(providerID, { limits, at: Date.now() })
-    setVersion((v) => v + 1)
-  })
+  fetchLimits(providerID, credentials(context))
+    .then((limits) => cache.set(providerID, { limits, at: Date.now() }))
+    .catch((error) => {
+      debug("limits failed", error)
+      cache.set(providerID, { limits: undefined, at: Date.now() })
+    })
+    .finally(() => {
+      pending.delete(providerID)
+      setVersion((v) => v + 1)
+    })
 }
 
 /** A session's usage: its tokens, how full the context is (of how big a window), and the provider. */

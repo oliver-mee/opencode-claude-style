@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
+import { debug } from "./tree"
 
 export const THEME = "claude-code"
 export const SESSION_THEME = "claude-code-session"
@@ -84,7 +85,8 @@ export function installTheme(options: { activate: boolean; opaque?: boolean }, d
     if (process.listenerCount("SIGUSR2") > 0) process.kill(process.pid, "SIGUSR2")
     return true
   } catch (error) {
-    console.error("opencode-claude-style: couldn't install the theme", error)
+    // console output would draw over the TUI; the debug log is the place for it.
+    debug("couldn't install the theme", error)
     return false
   }
 }
