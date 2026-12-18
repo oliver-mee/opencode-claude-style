@@ -166,6 +166,8 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
   let hidden: Renderable[] = []
   let nativeSpinner: Renderable | undefined
   const patched = new WeakSet<Renderable>()
+  /** How to put back what we changed on OpenCode's nodes, run when the plugin is turned off. */
+  const undo: Array<() => void> = []
   let textarea: Renderable | undefined
   let coloredCursor: { input: PromptInput; previous: RGBA; accent: RGBA } | undefined
   function restoreCursor() {
@@ -243,19 +245,20 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
 
     if (!patched.has(parts.bar)) {
       patched.add(parts.bar)
-      blankBar(parts.bar)
+      const bar = blankBar(parts.bar)
+      if (bar) undo.push(bar)
       placeholder(parts.textarea)
       limitHeight(parts.textarea)
     }
     textarea = parts.textarea
-    const input = textarea as PromptInput
+    const promptInput = textarea as PromptInput
     const cursorColor = props.options.promptStyle.cursorColor
     const accent = cursorColor === "accent" ? theme().hue.interactive[200]
       : cursorColor === "terminal" ? undefined : RGBA.fromHex(cursorColor)
-    if (coloredCursor && (coloredCursor.input !== input || !accent || !coloredCursor.accent.equals(accent))) restoreCursor()
-    if (accent && input.cursorColor?.equals(theme().text.base) && !input.cursorColor.equals(accent)) {
-      coloredCursor = { input, previous: input.cursorColor, accent }
-      input.cursorColor = accent
+    if (coloredCursor && (coloredCursor.input !== promptInput || !accent || !coloredCursor.accent.equals(accent))) restoreCursor()
+    if (accent && promptInput.cursorColor?.equals(theme().text.base) && !promptInput.cursorColor.equals(accent)) {
+      coloredCursor = { input: promptInput, previous: promptInput.cursorColor, accent }
+      promptInput.cursorColor = accent
     }
     prompt = parts.anchor
     // A suggestion came or went: put OpenCode's placeholder through the wrapper again.
@@ -264,8 +267,18 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     // in so it sits two columns after the `❯`, as in Claude Code.
     // OpenTUI's padding props are write-only (reading gives undefined) and every
     // write asks for a frame, so compare through getPadding.
-    if (parts.input.getPadding(Yoga.Edge.Top).value !== 0) parts.input.paddingTop = 0
-    if (parts.input.getPadding(Yoga.Edge.Left).value !== 1) parts.input.paddingLeft = 1
+    const input = parts.input
+    const before = { top: input.getPadding(Yoga.Edge.Top).value, left: input.getPadding(Yoga.Edge.Left).value }
+    if (!patched.has(input)) {
+      patched.add(input)
+      undo.push(() => {
+        if (input.isDestroyed) return
+        input.paddingTop = before.top
+        input.paddingLeft = before.left
+      })
+    }
+    if (before.top !== 0) input.paddingTop = 0
+    if (before.left !== 1) input.paddingLeft = 1
     for (const node of [parts.meta, parts.blank]) {
       if (node && node.visible) node.visible = false
     }
@@ -314,9 +327,13 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     const current = textarea.getMaxHeight()
     // Unit 1 is a number of rows; anything else (a percentage, say) is left alone.
     theirMax = current.unit === 1 ? current.value : undefined
-    interceptSetter<unknown>(textarea, "maxHeight", (value, set) => {
+    const restore = interceptSetter<unknown>(textarea, "maxHeight", (value, set) => {
       theirMax = typeof value === "number" ? value : undefined
       set(theirMax !== undefined && cap !== undefined ? Math.min(theirMax, cap) : value)
+    })
+    if (restore) undo.push(() => {
+      restore()
+      if (!textarea.isDestroyed && theirMax !== undefined) (textarea as unknown as { maxHeight: number }).maxHeight = theirMax
     })
   }
 
@@ -362,7 +379,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     let turn = -1
     let last: string | undefined
     const fit = (text: string) => truncateEnd(text, Math.max(1, dims().width - 2 * gutter(dims().width) - 4))
-    wrapped = interceptSetter<unknown>(textarea, "placeholder", (value, set) => {
+    const restore = interceptSetter<unknown>(textarea, "placeholder", (value, set) => {
       theirs = value
       const shell = props.input.mode === "shell" || (typeof value === "string" && value.startsWith("Run a command"))
       shown = shell ? undefined : suggested()
@@ -377,6 +394,12 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     // Go through the wrapper once, for the placeholder already showing.
     const input = textarea as unknown as { placeholder: unknown }
     input.placeholder = input.placeholder
+    wrapped = !!restore
+    if (restore) undo.push(() => {
+      restore()
+      // Show OpenCode's own placeholder again.
+      if (!textarea.isDestroyed) input.placeholder = theirs
+    })
   }
 
   const sync = () => {
@@ -399,7 +422,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
       context.renderer.off("frame", fit)
       cap = undefined
       restoreCursor()
-      if (textarea && !textarea.isDestroyed && theirMax !== undefined) (textarea as unknown as { maxHeight: number }).maxHeight = theirMax
+      for (const step of undo.splice(0).reverse()) step()
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       for (const node of nodes) node.dispose()
     })

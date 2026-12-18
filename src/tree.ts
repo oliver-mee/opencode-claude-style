@@ -42,11 +42,26 @@ export function blankBar(bar: Renderable) {
   while (proto && !(setter = Object.getOwnPropertyDescriptor(proto, "customBorderChars")?.set)) {
     proto = Object.getPrototypeOf(proto)
   }
-  if (!current || !setter) return false
+  if (!current || !setter) return
   const blank = { ...current, vertical: " ", bottomLeft: " " }
   setter.call(bar, blank)
   Object.defineProperty(bar, "customBorderChars", { configurable: true, get: () => blank, set: () => {} })
-  return true
+  // Undo: drop the pin and put OpenCode's bar back.
+  return () => {
+    if (bar.isDestroyed) return
+    delete (bar as { customBorderChars?: unknown }).customBorderChars
+    setter!.call(bar, current)
+  }
+}
+
+/**
+ * A layout dimension as read back from OpenTUI (`getMaxWidth()` and the like), in
+ * the form its setter takes, or undefined for one that can't be set back (auto).
+ * Layout props are write-only, so this is how to remember one for later.
+ */
+export function layoutValue(dimension: { unit: number; value: number }) {
+  if (dimension.unit === 1) return dimension.value
+  if (dimension.unit === 2) return `${dimension.value}%` as const
 }
 
 /** A node's ID, or "" for the odd node without one (a markdown's inner text chunks, say). */
@@ -96,21 +111,24 @@ export function firstText(node: Renderable, depth = 0): string | undefined {
 /**
  * Route every assignment to `node[key]` through `write`, which gets the value and
  * the original setter to pass it on with (or not). Reads still go to the original
- * getter, so they return what's actually applied. False if there's no setter.
+ * getter, so they return what's actually applied. Returns how to undo it, or
+ * undefined if there's no setter.
  */
 export function interceptSetter<T>(node: object, key: string, write: (value: T, set: (value: T) => void) => void) {
   let proto = Object.getPrototypeOf(node)
   let descriptor: PropertyDescriptor | undefined
   while (proto && !(descriptor = Object.getOwnPropertyDescriptor(proto, key))?.set) proto = Object.getPrototypeOf(proto)
   const original = descriptor
-  if (!original?.set) return false
+  if (!original?.set) return
   const set = (value: T) => original.set!.call(node, value)
   Object.defineProperty(node, key, {
     configurable: true,
     get: () => original.get?.call(node),
     set: (value: T) => write(value, set),
   })
-  return true
+  return () => {
+    delete (node as Record<string, unknown>)[key]
+  }
 }
 
 /**

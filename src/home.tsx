@@ -6,7 +6,7 @@ import { getOwner, onCleanup, onMount } from "solid-js"
 import { gutter } from "./prompt"
 import { StatusLine } from "./statusline"
 import { type Detached, detach } from "./detach"
-import { drawn, find, isTextarea, placeIn, debug } from "./tree"
+import { debug, drawn, find, isTextarea, layoutValue, placeIn } from "./tree"
 import type { ResolvedOptions } from "./config"
 import { Welcome } from "./welcome"
 
@@ -27,6 +27,8 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
   let banner: Detached<null> | undefined
   const hidden = new Set<Renderable>()
   let restore: (() => void) | undefined
+  /** How to put back what we changed on OpenCode's nodes, run when the plugin is turned off. */
+  const undo: Array<() => void> = []
 
   /** OpenCode's home column: the box before the footer's. */
   const column = () => {
@@ -50,7 +52,13 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
       // (opentui ignores null here, so "100%" is how to lift it.)
       // Only once: every write asks for a frame. Unit 2 is a percentage.
       const max = prompt.getMaxWidth()
-      if (max.unit !== 2 || max.value !== 100) prompt.maxWidth = "100%"
+      if (max.unit !== 2 || max.value !== 100) {
+        const theirs = layoutValue(max)
+        prompt.maxWidth = "100%"
+        undo.push(() => {
+          if (!prompt.isDestroyed && theirs !== undefined) prompt.maxWidth = theirs
+        })
+      }
       if (!restore) restore = anchorToBottom(prompt)
     }
 
@@ -90,6 +98,7 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
       banner?.dispose()
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       restore?.()
+      for (const step of undo.splice(0).reverse()) step()
     })
   })
 

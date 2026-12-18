@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
 import type { Plugin } from "@opencode/plugin/tui"
 import type { RGBA, Renderable, ScrollBoxRenderable } from "@opentui/core"
+import { Yoga } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
 import { createEffect, createSignal, getOwner, onCleanup, onMount, Show } from "solid-js"
 import { type Detached, detach } from "./detach"
@@ -167,6 +168,8 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
   const decorations = new Map<string, Decoration>()
   const ours = new WeakSet<Renderable>()
   const restyled = new WeakSet<Renderable>()
+  /** How to put back what we changed on OpenCode's rows, run when the plugin is turned off. */
+  const undo: Array<() => void> = []
   const seen = new WeakMap<Renderable, { row: Row; at: number }>()
   let hidden = new Set<Renderable>()
   let scroll: Renderable | undefined
@@ -355,6 +358,7 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
       for (const node of hidden) if (!node.isDestroyed) node.visible = true
       for (const d of decorations.values()) d.dispose()
       decorations.clear()
+      for (const step of undo.splice(0).reverse()) step()
     })
   })
 
@@ -393,9 +397,18 @@ export function useTranscript(context: Context, sessionID: () => string, anchor:
     if (!box || !body) return
     if (!restyled.has(node)) {
       restyled.add(node)
-      blankBar(box)
+      const bar = blankBar(box)
+      if (bar) undo.push(bar)
+      // Padding props are write-only, so read them back through getPadding.
+      const top = body.getPadding(Yoga.Edge.Top).value
+      const bottom = body.getPadding(Yoga.Edge.Bottom).value
       body.paddingTop = 0
       body.paddingBottom = 0
+      undo.push(() => {
+        if (body.isDestroyed) return
+        body.paddingTop = top
+        body.paddingBottom = bottom
+      })
     }
     placeIn(
       decoration(`prompt:${node.id}`, null, () => (
