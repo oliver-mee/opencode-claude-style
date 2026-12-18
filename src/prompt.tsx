@@ -222,7 +222,7 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
             const input = textarea as { plainText?: string; focused?: boolean; insertText?: (text: string) => void } | undefined
             if (!text || !input?.insertText || !input.focused || input.plainText) return false
             input.insertText(text)
-            dismissSuggestion()
+            dismissSuggestion(props.input.sessionID)
           },
         },
       ],

@@ -16,23 +16,28 @@ const PROMPT = [
   "If there's no clear next step, reply with NONE. Do not call any tools and do not take any actions.",
 ].join(" ")
 
-/** The latest suggestion, for the turn (the user message) it follows. */
-const [latest, setLatest] = createSignal<{ sessionID: string; userID: string; text: string } | undefined>()
+/**
+ * The latest suggestion per session, for the turn (the user message) it follows.
+ * Kept per session so a late reply for one session can't replace another's.
+ */
+const [latest, setLatest] = createSignal<Readonly<Record<string, { userID: string; text: string }>>>({})
 
 /**
  * The suggested next prompt for a session, if there is one: only while the
  * session is idle and nothing has been sent since the turn it follows.
  */
 export function suggestion(context: Context, sessionID: string | undefined) {
-  const s = latest()
-  if (!s || !sessionID || s.sessionID !== sessionID) return
+  if (!sessionID) return
+  const s = latest()[sessionID]
+  if (!s) return
   if (context.data.session.status(sessionID) === "running") return
   const user = turnMessages(context, sessionID).findLast((m) => m.type === "user")
   return user?.id === s.userID ? s.text : undefined
 }
 
-export function dismissSuggestion() {
-  setLatest(undefined)
+export function dismissSuggestion(sessionID: string | undefined) {
+  if (!sessionID) return
+  setLatest(({ [sessionID]: _, ...rest }) => rest)
 }
 
 /**
@@ -51,6 +56,8 @@ export function SuggestionWatcher(props: { context: Context }) {
     const route = context.ui.router.current()
     if (route.type !== "session") return
     const id = route.sessionID
+    // A subagent's session: nobody types there, so don't pay for a suggestion.
+    if (context.data.session.get(id)?.parentID) return
     if (context.data.session.status(id) === "running") return
     const messages = turnMessages(context, id)
     const user = messages.findLast((m) => m.type === "user")
@@ -61,7 +68,7 @@ export function SuggestionWatcher(props: { context: Context }) {
       .generate({ sessionID: id, prompt: PROMPT })
       .then((result) => {
         const text = cleanSuggestion(result.text)
-        if (text) setLatest({ sessionID: id, userID: user.id, text })
+        if (text) setLatest((all) => ({ ...all, [id]: { userID: user.id, text } }))
       })
       .catch((error) => debug("suggestion failed", error))
   })
