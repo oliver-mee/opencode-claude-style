@@ -111,6 +111,7 @@ bun run dev:live /path/to/project
 ```
 
 The patch is not required for the plugin and does not replace the installed CLI.
+It's proposed upstream in [anomalyco/opencode#72783](https://github.com/anomalyco/opencode/issues/72783).
 
 ### Install permanently
 
