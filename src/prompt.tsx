@@ -262,8 +262,10 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     if (suggested() !== shown && wrapped) (parts.textarea as unknown as { placeholder: unknown }).placeholder = theirs
     // Drop the blank line above the input so the rules hug it, and pull the text
     // in so it sits two columns after the `❯`, as in Claude Code.
-    if (parts.input.paddingTop !== 0) parts.input.paddingTop = 0
-    if (parts.input.paddingLeft !== 1) parts.input.paddingLeft = 1
+    // OpenTUI's padding props are write-only (reading gives undefined) and every
+    // write asks for a frame, so compare through getPadding.
+    if (parts.input.getPadding(Yoga.Edge.Top).value !== 0) parts.input.paddingTop = 0
+    if (parts.input.getPadding(Yoga.Edge.Left).value !== 1) parts.input.paddingLeft = 1
     for (const node of [parts.meta, parts.blank]) {
       if (node && node.visible) node.visible = false
     }
@@ -281,7 +283,10 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
     top.visible = ruled()
     bottom.visible = ruled()
     placeBefore(top, parts.bar)
-    placeBefore(bottom, footer)
+    // Order: bottom rule, session status (if any), footer. Each node is placed
+    // before the one after it; placing both before the footer would swap them on
+    // every pass and redraw forever.
+    let below: Renderable = footer
     if (props.options.sessionStatus && props.input.sessionID) {
       sessionStatus ??= make(() => (
         <SessionStatus
@@ -293,7 +298,9 @@ export function PromptChrome(props: { context: Context; options: ResolvedOptions
         />
       ))
       placeBefore(sessionStatus, footer)
+      below = sessionStatus
     }
+    placeBefore(bottom, below)
     placeIn(marker, parts.anchor)
   }
 

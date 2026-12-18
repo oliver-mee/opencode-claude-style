@@ -48,7 +48,9 @@ export function HomeChrome(props: { context: Plugin.Context; options: ResolvedOp
     if (props.options.prompt) {
       // OpenCode caps the home prompt at 75 columns; Claude Code's spans the terminal.
       // (opentui ignores null here, so "100%" is how to lift it.)
-      if (prompt.getMaxWidth().unit !== 0) prompt.maxWidth = "100%"
+      // Only once: every write asks for a frame. Unit 2 is a percentage.
+      const max = prompt.getMaxWidth()
+      if (max.unit !== 2 || max.value !== 100) prompt.maxWidth = "100%"
       if (!restore) restore = anchorToBottom(prompt)
     }
 
