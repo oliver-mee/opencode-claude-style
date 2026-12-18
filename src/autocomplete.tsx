@@ -1,3 +1,6 @@
+/** @jsxImportSource @opentui/solid */
+// In a .tsx file on purpose: OpenCode maps @opentui/core and solid-js to its own
+// copies only for JSX modules, and this creates OpenTUI nodes.
 import { TextRenderable, type RGBA, type BoxRenderable, type Renderable, type ScrollBoxRenderable } from "@opentui/core"
 import type { Plugin } from "@opencode/plugin/tui"
 import { childrenOf, drawn, textOf } from "./tree"
