@@ -53,9 +53,16 @@ export function StatusLine(props: { context: Context; config: StatusLineConfig; 
   let child: ChildProcess | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let last = 0
+  /** Something changed while the command was running: run it again when it ends. */
+  let dirty = false
 
   const run = () => {
-    child?.kill()
+    // Let a run in flight finish (it has its own timeout): killing it for each update
+    // would mean a command slower than the throttle never finishes while a reply streams.
+    if (child) {
+      dirty = true
+      return
+    }
     let stdin: string
     try {
       stdin = JSON.stringify(input(context, props.sessionID))
@@ -73,11 +80,20 @@ export function StatusLine(props: { context: Context; config: StatusLineConfig; 
     proc.stdout?.on("data", (chunk: Buffer) => {
       if (out.length < 65_536) out += chunk.toString("utf8")
     })
-    proc.on("error", (error) => debug("status line failed", error))
+    proc.on("error", (error) => {
+      debug("status line failed", error)
+      // A spawn that fails may never emit close; don't let it block later runs.
+      clearTimeout(kill)
+      if (child === proc) child = undefined
+    })
     proc.on("close", () => {
       clearTimeout(kill)
       if (child !== proc) return
       child = undefined
+      if (dirty) {
+        dirty = false
+        schedule()
+      }
       setLines(
         out
           .split("\n")
